@@ -1,0 +1,321 @@
+package com.example.foodlens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistoryItem>) {
+    val userName by viewModel.userName.collectAsState()
+    val weight by viewModel.weightKg.collectAsState()
+    val height by viewModel.heightCm.collectAsState()
+
+    val bmi = if (height > 0) weight / ((height / 100f) * (height / 100f)) else 0f
+    val bmiCategory = when {
+        bmi == 0f -> "N/A"
+        bmi < 18.5f -> "Underweight"
+        bmi < 25f -> "Normal"
+        bmi < 30f -> "Overweight"
+        else -> "Obese"
+    }
+
+    var showNameDialog by remember { mutableStateOf(false) }
+    var inputName by remember { mutableStateOf("") }
+
+    // Intercept blank username 
+    LaunchedEffect(userName) {
+        if (userName.isBlank()) {
+            showNameDialog = true
+        }
+    }
+
+    if (showNameDialog) {
+        AlertDialog(
+            onDismissRequest = { /* Force user input */ },
+            title = { Text("Welcome to FoodLens", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text("Please enter your name to quickly personalize your health dashboard:")
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = inputName,
+                        onValueChange = { inputName = it },
+                        label = { Text("Name") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (inputName.isNotBlank()) {
+                            viewModel.saveUserName(inputName.trim())
+                            showNameDialog = false
+                        }
+                    }
+                ) { Text("Save") }
+            }
+        )
+    }
+
+    val displayName = if (userName.isNotBlank()) userName else "User"
+    val avatarChar = displayName.take(1).uppercase()
+
+    // Analytics Parsing Logic for "Today"
+    val todayFormatter = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+    val todayStr = todayFormatter.format(Date())
+    
+    var todayCals = 0f
+    var todayProtein = 0f
+
+    val todayItems = historyList.filter { it.dateString.startsWith(todayStr) }
+    todayItems.forEach { item ->
+        val lines = item.nutritionText.split("\n")
+        lines.forEach { line ->
+            val lower = line.lowercase()
+            if (lower.contains("|")) {
+                val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(kcal|g|mg)", RegexOption.IGNORE_CASE).find(line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: "")
+                val num = match?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: 0f
+                if (lower.contains("calories")) todayCals += num
+                else if (lower.contains("protein")) todayProtein += num
+            }
+        }
+    }
+
+    val dailyCalorieGoal = 2000f
+    val dailyProteinGoal = 60f
+    val caloriesLeft = (dailyCalorieGoal - todayCals).coerceAtLeast(0f)
+    val calsProgress = (todayCals / dailyCalorieGoal).coerceIn(0f, 1f)
+    val proteinProgress = (todayProtein / dailyProteinGoal).coerceIn(0f, 1f)
+
+    // Dynamic Chart Parsing (Last 7 days math engine)
+    val weekData = FloatArray(7) { 0f }
+    val daysLabel = mutableListOf<String>()
+    
+    val shortDayFmt = SimpleDateFormat("EEE", Locale.getDefault())
+    val calendar = Calendar.getInstance()
+    
+    for (i in 6 downTo 0) {
+        val calClone = calendar.clone() as Calendar
+        calClone.add(Calendar.DAY_OF_YEAR, -i)
+        val dayKey = todayFormatter.format(calClone.time)
+        val shortName = shortDayFmt.format(calClone.time).take(1).uppercase()
+        daysLabel.add(shortName)
+
+        val itemsForDay = historyList.filter { it.dateString.startsWith(dayKey) }
+        var dayCals = 0f
+        itemsForDay.forEach { item ->
+            val lines = item.nutritionText.split("\n")
+            lines.forEach { line ->
+                if (line.lowercase().contains("|") && line.lowercase().contains("calories")) {
+                    val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(kcal|g|mg)", RegexOption.IGNORE_CASE).find(line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: "")
+                    dayCals += match?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: 0f
+                }
+            }
+        }
+        weekData[6 - i] = dayCals
+    }
+    val targetChartMax = 2000f
+    // Prevent zero division sizes using a coerce buffer block (0.05f) 
+    val mappedRatios = weekData.map { (it / targetChartMax).coerceIn(0.05f, 1f) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .padding(top = 16.dp, start = 16.dp, end = 16.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        // 1. Top App Bar (Header)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp, top = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(50.dp).clip(CircleShape).background(SoftBlue.copy(alpha = 0.3f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(avatarChar, fontWeight = FontWeight.ExtraBold, color = SoftBlue, fontSize = 20.sp)
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text("Hello,", color = Color.Gray, fontSize = 14.sp)
+                    Text(displayName, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                }
+            }
+            Row {
+                IconButton(onClick = { }) { Icon(Icons.Default.Search, contentDescription = "Search", tint = Color.DarkGray) }
+                IconButton(onClick = { }) { Icon(Icons.Default.Notifications, contentDescription = "Notifications", tint = Color.DarkGray) }
+            }
+        }
+
+        // 2. Greeting Section
+        Text(
+            text = "Keep track of\nyour health",
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            color = Color.Black,
+            modifier = Modifier.padding(bottom = 24.dp)
+        )
+
+        // 3. Primary Action Card (Calories Progress)
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+            colors = CardDefaults.cardColors(containerColor = SoftBlue.copy(alpha = 0.1f)),
+            shape = RoundedCornerShape(24.dp),
+            elevation = CardDefaults.cardElevation(0.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(24.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Overall Health (BMI)", fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
+                    Text(bmiCategory, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = SoftBlue)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = { showNameDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = SoftBlue),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (bmi > 0) "BMI: %.1f".format(bmi) else "Set Profile")
+                    }
+                }
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(80.dp)) {
+                    CircularProgressIndicator(
+                        progress = { calsProgress },
+                        modifier = Modifier.fillMaxSize(),
+                        color = SoftBlue,
+                        strokeWidth = 8.dp,
+                        trackColor = SoftBlue.copy(alpha = 0.2f)
+                    )
+                    Text("${(calsProgress * 100).toInt()}%", fontWeight = FontWeight.Bold, color = Color.Black)
+                }
+            }
+        }
+
+        // 4. Activity/Category Filters
+        val filters = listOf("Nutrition")
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(filters) { filter ->
+                val isSelected = filter == "Nutrition" 
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { },
+                    label = { Text(filter, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SoftGreen,
+                        selectedLabelColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
+        }
+
+        // 5. Informational Summary Cards (Row of 2)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Protein Card
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = CardGray),
+                shape = RoundedCornerShape(20.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Daily Protein", color = Color.Gray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("${todayProtein.toInt()}g", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.Black)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    LinearProgressIndicator(
+                        progress = { proteinProgress },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = SoftGreen,
+                        trackColor = SoftGreen.copy(alpha = 0.2f)
+                    )
+                }
+            }
+
+            // Calories Left Card
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = CardGray),
+                shape = RoundedCornerShape(20.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Calories Left", color = Color.Gray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("${caloriesLeft.toInt()} kcal", fontWeight = FontWeight.Bold, fontSize = 23.sp, color = Color.Black)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    LinearProgressIndicator(
+                        progress = { 1f - calsProgress },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = SoftBlue,
+                        trackColor = SoftBlue.copy(alpha = 0.2f)
+                    )
+                }
+            }
+        }
+
+        // 6. Charts Section (Weekly Calories Overlook)
+        Text("Weekly Calories Overview", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.Black, modifier = Modifier.padding(bottom = 16.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(16.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(160.dp).padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                mappedRatios.forEachIndexed { index, heightRatio ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .width(24.dp)
+                                .fillMaxHeight(heightRatio) // Driven dynamically by 7-day calendar logic
+                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                .background(if (index == 6) SoftGreen else CardGray) // Highlight today
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(daysLabel[index], color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
