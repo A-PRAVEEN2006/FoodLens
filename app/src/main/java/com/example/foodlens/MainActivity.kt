@@ -38,6 +38,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.HorizontalDivider
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -221,11 +222,7 @@ fun FoodLensScreen(viewModel: MainViewModel) {
                         }
                         is NutritionState.Success -> {
                             val result = (nutritionState as NutritionState.Success).result
-                            Text(
-                                text = result,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                            )
+                            NutritionResultComponent(result = result)
                         }
                         is NutritionState.Error -> {
                             val error = (nutritionState as NutritionState.Error).message
@@ -285,4 +282,69 @@ fun FoodLensScreen(viewModel: MainViewModel) {
             }
         }
     }
+}
+
+@Composable
+fun NutritionResultComponent(result: String) {
+    // Attempt to natively parse Markdown Tables directly emitted from Llama
+    if (result.contains("|") && result.contains("---")) {
+        val lines = result.split("\n").map { it.trim() }.filter { it.isNotBlank() && it.startsWith("|") }
+        if (lines.size >= 3) {
+            val headers = lines[0].split("|").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotBlank() }
+            val dataRows = lines.drop(2).map { row -> row.split("|").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotBlank() } }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+            ) {
+                // Header Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(12.dp)
+                ) {
+                    headers.forEach { header ->
+                        Text(
+                            text = header,
+                            modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+
+                // Data Rows
+                dataRows.forEachIndexed { index, rowColumns ->
+                    val bgColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bgColor)
+                            .padding(12.dp)
+                    ) {
+                        rowColumns.forEach { col ->
+                            Text(
+                                text = col,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 1.dp)
+                }
+            }
+            return
+        }
+    }
+
+    // Fallback: standard styled text
+    Text(
+        text = result,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurface
+    )
 }

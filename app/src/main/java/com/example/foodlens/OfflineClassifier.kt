@@ -43,7 +43,8 @@ class OfflineClassifier(private val context: Context) {
                 .build()
 
             var tensorImage = TensorImage(org.tensorflow.lite.DataType.FLOAT32)
-            tensorImage.load(bitmap)
+            val argbBitmap = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true) ?: bitmap
+            tensorImage.load(argbBitmap)
             tensorImage = imageProcessor.process(tensorImage)
 
             val probabilityBuffer = org.tensorflow.lite.support.tensorbuffer.TensorBuffer.createFixedSize(
