@@ -39,6 +39,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.LinearProgressIndicator
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -253,22 +258,28 @@ fun FoodLensScreen(viewModel: MainViewModel) {
                         Text("No past meals analyzed yet.")
                         Spacer(modifier = Modifier.height(32.dp))
                     } else {
+                        val groupedHistory = historyList.groupBy { it.dateString.substringBefore(" - ") }
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(historyList) { item ->
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(text = item.dateString, fontWeight = FontWeight.Bold)
-                                            Text(text = item.mode, color = MaterialTheme.colorScheme.primary)
+                            groupedHistory.forEach { (date, items) ->
+                                item {
+                                    DailyMacroDashboard(date, items)
+                                }
+                                items(items) { item ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(text = item.dateString, fontWeight = FontWeight.Bold)
+                                                Text(text = item.mode, color = MaterialTheme.colorScheme.primary)
+                                            }
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            NutritionResultComponent(result = item.nutritionText)
                                         }
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        NutritionResultComponent(result = item.nutritionText)
                                     }
                                 }
                             }
@@ -285,27 +296,50 @@ fun NutritionResultComponent(result: String) {
     var foodName: String? = null
     var remainingText = result
 
-    // Extract Food Name if it exists (from Nvidia "Food Name:" or Offline "Class:")
+    // Extract Headers
     val rawLines = result.split("\n").map { it.trim() }.filter { it.isNotBlank() }
     val foodNameLine = rawLines.firstOrNull { it.lowercase().startsWith("food name:") || it.lowercase().startsWith("class:") }
+    val tagsLine = rawLines.firstOrNull { it.lowercase().startsWith("tags:") }
     
+    var tagsList: List<String> = emptyList()
+    if (tagsLine != null) {
+        tagsList = tagsLine.substringAfter(":").split(",").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotEmpty() }
+    }
     if (foodNameLine != null) {
         foodName = foodNameLine.substringAfter(":").trim().removeSurrounding("**").removeSurrounding("*")
-        // Clean up offline headers
-        remainingText = rawLines.filter { 
-            it != foodNameLine && !it.lowercase().contains("offline prediction") && !it.contains("----") 
-        }.joinToString("\n")
     }
+    
+    // Clean up
+    remainingText = rawLines.filter { 
+        it != foodNameLine && it != tagsLine && !it.lowercase().contains("offline prediction") && !it.contains("----") 
+    }.joinToString("\n")
+
+    var portionMultiplier by remember { mutableFloatStateOf(1f) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         if (foodName != null) {
             Text(
-                text = foodName!!.uppercase(),
+                text = foodName.uppercase(),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 16.dp).align(Alignment.CenterHorizontally)
+                modifier = Modifier.padding(bottom = 8.dp).align(Alignment.CenterHorizontally)
             )
+        }
+
+        if (tagsList.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                tagsList.forEach { tag ->
+                    AssistChip(
+                        onClick = { },
+                        label = { Text(tag) },
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
         }
 
         var parsedTable = false
@@ -321,6 +355,37 @@ fun NutritionResultComponent(result: String) {
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                 ) {
+                    // Portion Adjuster Strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Portion Multiplier:", fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { if (portionMultiplier > 0.25f) portionMultiplier -= 0.25f }, 
+                                modifier = Modifier.size(36.dp), 
+                                contentPadding = PaddingValues(0.dp)
+                            ) { Text("-") }
+                            
+                            val multText = if (portionMultiplier % 1.0f == 0.0f) portionMultiplier.toInt().toString() else "%.2f".format(portionMultiplier)
+                            Text(
+                                text = "x$multText",
+                                modifier = Modifier.width(64.dp),
+                                textAlign = TextAlign.Center,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            
+                            OutlinedButton(
+                                onClick = { portionMultiplier += 0.25f }, 
+                                modifier = Modifier.size(36.dp), 
+                                contentPadding = PaddingValues(0.dp)
+                            ) { Text("+") }
+                        }
+                    }
+
                     // Header Strip
                     Row(
                         modifier = Modifier
@@ -348,8 +413,18 @@ fun NutritionResultComponent(result: String) {
                                 .padding(12.dp)
                         ) {
                             rowColumns.forEach { col ->
+                                var displayCol = col
+                                if (portionMultiplier != 1f) {
+                                    displayCol = displayCol.replace(Regex("\\d+(?:\\.\\d+)?")) { matchResult ->
+                                        val floatNum = matchResult.value.toFloatOrNull()
+                                        if (floatNum != null) {
+                                            val newNum = floatNum * portionMultiplier
+                                            if (newNum % 1.0 == 0.0) newNum.toInt().toString() else "%.1f".format(newNum)
+                                        } else matchResult.value
+                                    }
+                                }
                                 Text(
-                                    text = col,
+                                    text = displayCol,
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -364,13 +439,59 @@ fun NutritionResultComponent(result: String) {
         }
 
         if (!parsedTable && remainingText.isNotBlank()) {
-            // Fallback text if no table
             Text(
                 text = remainingText,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)
             )
         }
+    }
+}
+
+@Composable
+fun DailyMacroDashboard(date: String, items: List<NutritionHistoryItem>) {
+    var totalCals = 0f
+    var totalProtein = 0f
+    var totalCarbs = 0f
+    var totalFats = 0f
+    
+    items.forEach { item ->
+        val lines = item.nutritionText.split("\n")
+        lines.forEach { line ->
+            val lower = line.lowercase()
+            if (lower.contains("|")) {
+                val num = Regex("\\d+(?:\\.\\d+)?").find(line.split("|").lastOrNull() ?: "")?.value?.toFloatOrNull() ?: 0f
+                if (lower.contains("calories")) totalCals += num
+                else if (lower.contains("protein")) totalProtein += num
+                else if (lower.contains("carbohydrates") || lower.contains("carbs")) totalCarbs += num
+                else if (lower.contains("fats")) totalFats += num
+            }
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), 
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(text = "Summary for $date", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp))
+            
+            MacroProgressBar("Calories", totalCals, 2000f, "kcal", Color(0xFFE53935))
+            MacroProgressBar("Protein", totalProtein, 60f, "g", Color(0xFF1E88E5))
+            MacroProgressBar("Carbs", totalCarbs, 250f, "g", Color(0xFF43A047))
+            MacroProgressBar("Fats", totalFats, 65f, "g", Color(0xFFFDD835))
+        }
+    }
+}
+
+@Composable
+fun MacroProgressBar(label: String, amount: Float, target: Float, unit: String, color: Color) {
+    val progress = (amount / target).coerceIn(0f, 1f)
+    val targetInt = target.toInt()
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text = label, modifier = Modifier.weight(0.3f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+        LinearProgressIndicator(progress = { progress }, modifier = Modifier.weight(0.4f).height(8.dp).clip(RoundedCornerShape(4.dp)), color = color, trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+        Text(text = "${amount.toInt()}/$targetInt $unit", modifier = Modifier.weight(0.3f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
     }
 }

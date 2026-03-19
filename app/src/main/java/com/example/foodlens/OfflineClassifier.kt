@@ -54,25 +54,54 @@ class OfflineClassifier(private val context: Context) {
             tflite.run(tensorImage.buffer, probabilityBuffer.buffer)
 
             val floats = probabilityBuffer.floatArray
-            var maxIdx = -1
-            var maxProb = -1f
+            // Attempt to find the maximal matching probability
+        var maxIdx = 0
+        var maxProb = 0f
+        for (i in labels.indices) {
+            if (floats[i] > maxProb) {
+                maxProb = floats[i]
+                maxIdx = i
+            }
+        }
 
-            for (i in floats.indices) {
-                if (floats[i] > maxProb) {
-                    maxProb = floats[i]
-                    maxIdx = i
+        val confidence = (maxProb * 100).toInt()
+        
+        // Static Lookup Dictionary mapping to Kaggle's standard "Indian Food Images" dataset labels
+        val nutritionDatabase = mapOf(
+            "idli" to mapOf("Total Calories" to "(2 pieces) 116 kcal", "Protein" to "4 g", "Carbohydrates" to "24 g", "Fats" to "0.4 g", "Fiber" to "1.5 g", "Sugars" to "0 g", "Sodium" to "70 mg"),
+            "dosa" to mapOf("Total Calories" to "(1 plain) 133 kcal", "Protein" to "3 g", "Carbohydrates" to "29 g", "Fats" to "0.5 g", "Fiber" to "1 g", "Sugars" to "0 g", "Sodium" to "94 mg"),
+            "biryani" to mapOf("Total Calories" to "(1 cup) 350 kcal", "Protein" to "12 g", "Carbohydrates" to "45 g", "Fats" to "12 g", "Fiber" to "2 g", "Sugars" to "1 g", "Sodium" to "800 mg"),
+            "vada" to mapOf("Total Calories" to "(1 piece) 97 kcal", "Protein" to "3 g", "Carbohydrates" to "12 g", "Fats" to "4.5 g", "Fiber" to "2 g", "Sugars" to "0 g", "Sodium" to "120 mg"),
+            "pongal" to mapOf("Total Calories" to "(1 cup) 212 kcal", "Protein" to "6 g", "Carbohydrates" to "31 g", "Fats" to "11 g", "Fiber" to "4 g", "Sugars" to "0.5 g", "Sodium" to "450 mg"),
+            "sambar" to mapOf("Total Calories" to "(1 bowl) 130 kcal", "Protein" to "5 g", "Carbohydrates" to "18 g", "Fats" to "4 g", "Fiber" to "5 g", "Sugars" to "4 g", "Sodium" to "550 mg")
+        )
+
+        return if (confidence >= 50) {
+            val className = labels[maxIdx]
+            val key = className.lowercase()
+            
+            // Format to perfectly mirror Nvidia's dynamic markdown table!
+            if (nutritionDatabase.containsKey(key)) {
+                val db = nutritionDatabase[key]!!
+                val sb = StringBuilder()
+                sb.append("Class: $className\n")
+                sb.append("| Nutrient | Amount |\n")
+                sb.append("| --- | --- |\n")
+                db.forEach { (nutrient, amount) ->
+                    sb.append("| $nutrient | $amount |\n")
                 }
+                sb.append("\n(Offline Confidence: $confidence%)")
+                sb.toString()
+            } else {
+                "Class: $className\n\nNo offline nutritional data logged for this specific food yet.\n(Offline Confidence: $confidence%)"
             }
-
-            if (maxIdx != -1) {
-                val confidence = (maxProb * 100).toInt()
-                return "Offline Prediction:\n-------------------\nClass: ${labels[maxIdx]}\nConfidence: $confidence%"
-            }
+        } else {
+            "Class: Unknown\n\nConfidence too low ($confidence%). Please take a clearer photo."
+        }
         } catch (e: Exception) {
             e.printStackTrace()
             return "Inference Error: ${e.message}"
         }
-        return "Classification Failed"
     }
 
     fun close() {
