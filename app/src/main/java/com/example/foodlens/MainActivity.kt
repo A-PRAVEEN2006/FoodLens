@@ -268,11 +268,7 @@ fun FoodLensScreen(viewModel: MainViewModel) {
                                             Text(text = item.mode, color = MaterialTheme.colorScheme.primary)
                                         }
                                         Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = item.nutritionText,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                                        )
+                                        NutritionResultComponent(result = item.nutritionText)
                                     }
                                 }
                             }
