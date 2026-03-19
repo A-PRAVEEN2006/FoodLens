@@ -24,11 +24,17 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.graphics.BitmapFactory
+import android.util.Base64
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistoryItem>) {
     val userName by viewModel.userName.collectAsState()
+    val avatarBase64 by viewModel.userAvatarBase64.collectAsState()
     val weight by viewModel.weightKg.collectAsState()
     val height by viewModel.heightCm.collectAsState()
 
@@ -140,8 +146,8 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
         lines.forEach { line ->
             val lower = line.lowercase()
             if (lower.contains("|")) {
-                val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(kcal|g|mg)", RegexOption.IGNORE_CASE).find(line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: "")
-                val num = match?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: 0f
+                val cellText = line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: ""
+                val num = Regex("\\d+(?:\\.\\d+)?").findAll(cellText).mapNotNull { it.value.toFloatOrNull() }.lastOrNull() ?: 0f
                 if (lower.contains("calories")) todayCals += num
                 else if (lower.contains("protein")) todayProtein += num
             }
@@ -174,8 +180,8 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
             val lines = item.nutritionText.split("\n")
             lines.forEach { line ->
                 if (line.lowercase().contains("|") && line.lowercase().contains("calories")) {
-                    val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(kcal|g|mg)", RegexOption.IGNORE_CASE).find(line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: "")
-                    dayCals += match?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: 0f
+                    val cellText = line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: ""
+                    dayCals += Regex("\\d+(?:\\.\\d+)?").findAll(cellText).mapNotNull { it.value.toFloatOrNull() }.lastOrNull() ?: 0f
                 }
             }
         }
@@ -203,7 +209,20 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                     modifier = Modifier.size(50.dp).clip(CircleShape).background(SoftBlue.copy(alpha = 0.3f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(avatarChar, fontWeight = FontWeight.ExtraBold, color = SoftBlue, fontSize = 20.sp)
+                    if (avatarBase64.isNotBlank()) {
+                        val bytes = Base64.decode(avatarBase64, Base64.DEFAULT)
+                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "Profile",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    } else {
+                        Text(avatarChar, fontWeight = FontWeight.ExtraBold, color = SoftBlue, fontSize = 20.sp)
+                    }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
@@ -212,8 +231,7 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                 }
             }
             Row {
-                IconButton(onClick = { }) { Icon(Icons.Default.Search, contentDescription = "Search", tint = Color.DarkGray) }
-                IconButton(onClick = { }) { Icon(Icons.Default.Notifications, contentDescription = "Notifications", tint = Color.DarkGray) }
+                // Icons removed per user request
             }
         }
 

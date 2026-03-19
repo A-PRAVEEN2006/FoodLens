@@ -52,7 +52,7 @@ fun ActivityScreen(viewModel: MainViewModel) {
                     item {
                         DailyMacroDashboard(date, items)
                     }
-                    items(items) { item ->
+                    items(items = items, key = { it.timestamp }) { item ->
                         Card(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)

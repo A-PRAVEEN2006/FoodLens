@@ -47,6 +47,10 @@ class MainViewModel : ViewModel() {
     private val _userName = MutableStateFlow("")
     val userName: StateFlow<String> = _userName.asStateFlow()
 
+    private val PREF_AVATAR = "user_avatar_base64"
+    private val _userAvatarBase64 = MutableStateFlow("")
+    val userAvatarBase64: StateFlow<String> = _userAvatarBase64.asStateFlow()
+
     private val PREF_WEIGHT = "user_weight"
     private val PREF_HEIGHT = "user_height"
     private val _weightKg = MutableStateFlow(0f)
@@ -59,6 +63,7 @@ class MainViewModel : ViewModel() {
     fun initialize(context: Context) {
         sharedPrefs = context.getSharedPreferences("FoodLensSettings", Context.MODE_PRIVATE)
         _userName.value = sharedPrefs?.getString("user_name", "") ?: ""
+        _userAvatarBase64.value = sharedPrefs?.getString(PREF_AVATAR, "") ?: ""
         _weightKg.value = sharedPrefs?.getFloat(PREF_WEIGHT, 70f) ?: 70f
         _heightCm.value = sharedPrefs?.getFloat(PREF_HEIGHT, 170f) ?: 170f
 
@@ -85,6 +90,22 @@ class MainViewModel : ViewModel() {
         sharedPrefs?.edit()?.putFloat(PREF_WEIGHT, weight)?.putFloat(PREF_HEIGHT, height)?.apply()
         _weightKg.value = weight
         _heightCm.value = height
+    }
+
+    fun saveUserAvatar(bitmap: Bitmap) {
+        val scaleFactor = minOf(150f / bitmap.width, 150f / bitmap.height, 1.0f)
+        val scaledBitmap = if (scaleFactor < 1.0f) {
+            val matrix = android.graphics.Matrix()
+            matrix.postScale(scaleFactor, scaleFactor)
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        } else bitmap
+
+        val outputStream = java.io.ByteArrayOutputStream()
+        scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 70, outputStream)
+        val base64Str = android.util.Base64.encodeToString(outputStream.toByteArray(), android.util.Base64.NO_WRAP)
+        
+        sharedPrefs?.edit()?.putString(PREF_AVATAR, base64Str)?.apply()
+        _userAvatarBase64.value = base64Str
     }
 
     fun deleteHistoryItem(item: NutritionHistoryItem) {

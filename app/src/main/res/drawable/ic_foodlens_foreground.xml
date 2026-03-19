@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Outer green leaf shape -->
+    <path
+        android:fillColor="#4CA950"
+        android:pathData="M 54 20 C 70 20 85 35 85 54 C 85 70 79 80 54 88 C 29 80 23 70 23 54 C 23 35 38 20 54 20 Z"/>
+    
+    <!-- Inner Lens outline -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:fillColor="#00000000"
+        android:pathData="M 54 35 C 64 35 72 43 72 53 C 72 63 64 71 54 71 C 44 71 36 63 36 53 C 36 43 44 35 54 35 Z"/>
+        
+    <!-- Lens Handle -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M 67 66 L 75 74"/>
+        
+</vector>

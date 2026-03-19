@@ -492,8 +492,8 @@ fun DailyMacroDashboard(date: String, items: List<NutritionHistoryItem>) {
         lines.forEach { line ->
             val lower = line.lowercase()
             if (lower.contains("|")) {
-                val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(kcal|g|mg)", RegexOption.IGNORE_CASE).find(line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: "")
-                val num = match?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: 0f
+                val cellText = line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: ""
+                val num = Regex("\\d+(?:\\.\\d+)?").findAll(cellText).mapNotNull { it.value.toFloatOrNull() }.lastOrNull() ?: 0f
                 if (lower.contains("calories")) totalCals += num
                 else if (lower.contains("protein")) totalProtein += num
                 else if (lower.contains("carbohydrates") || lower.contains("carbs")) totalCarbs += num
