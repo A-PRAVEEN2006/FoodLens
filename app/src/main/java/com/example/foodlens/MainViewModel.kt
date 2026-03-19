@@ -93,7 +93,7 @@ class MainViewModel : ViewModel() {
                             content = listOf(
                                 Content(
                                     type = "text",
-                                    text = "Analyze this food image. Estimate its nutritional contents and output the result STRICTLY as a Markdown table. The table must have two columns: 'Nutrient' and 'Amount'. You MUST include rows for Total Calories, Protein, Carbohydrates, Fats, Fiber, Sugars, and Sodium with your estimated values. Do not output any conversational text, only the completed table."
+                                    text = "Analyze this food image. On the very first line, STRICTLY output 'Food Name: ' followed by the recognizable name of the food. Then, on the next line, output the nutritional result STRICTLY as a Markdown table. The table must have two columns: 'Nutrient' and 'Amount'. You MUST include rows for Total Calories, Protein, Carbohydrates, Fats, Fiber, Sugars, and Sodium with your estimated values. Do not output any other conversational text."
                                 ),
                                 Content(
                                     type = "image_url",

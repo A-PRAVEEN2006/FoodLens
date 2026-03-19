@@ -286,65 +286,95 @@ fun FoodLensScreen(viewModel: MainViewModel) {
 
 @Composable
 fun NutritionResultComponent(result: String) {
-    // Attempt to natively parse Markdown Tables directly emitted from Llama
-    if (result.contains("|") && result.contains("---")) {
-        val lines = result.split("\n").map { it.trim() }.filter { it.isNotBlank() && it.startsWith("|") }
-        if (lines.size >= 3) {
-            val headers = lines[0].split("|").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotBlank() }
-            val dataRows = lines.drop(2).map { row -> row.split("|").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotBlank() } }
+    var foodName: String? = null
+    var remainingText = result
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-            ) {
-                // Header Strip
-                Row(
+    // Extract Food Name if it exists (from Nvidia "Food Name:" or Offline "Class:")
+    val rawLines = result.split("\n").map { it.trim() }.filter { it.isNotBlank() }
+    val foodNameLine = rawLines.firstOrNull { it.lowercase().startsWith("food name:") || it.lowercase().startsWith("class:") }
+    
+    if (foodNameLine != null) {
+        foodName = foodNameLine.substringAfter(":").trim().removeSurrounding("**").removeSurrounding("*")
+        // Clean up offline headers
+        remainingText = rawLines.filter { 
+            it != foodNameLine && !it.lowercase().contains("offline prediction") && !it.contains("----") 
+        }.joinToString("\n")
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (foodName != null) {
+            Text(
+                text = foodName!!.uppercase(),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 16.dp).align(Alignment.CenterHorizontally)
+            )
+        }
+
+        var parsedTable = false
+        if (remainingText.contains("|") && remainingText.contains("---")) {
+            val lines = remainingText.split("\n").map { it.trim() }.filter { it.isNotBlank() && it.startsWith("|") }
+            if (lines.size >= 3) {
+                val headers = lines[0].split("|").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotBlank() }
+                val dataRows = lines.drop(2).map { row -> row.split("|").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotBlank() } }
+
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(12.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                 ) {
-                    headers.forEach { header ->
-                        Text(
-                            text = header,
-                            modifier = Modifier.weight(1f),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-
-                // Data Rows
-                dataRows.forEachIndexed { index, rowColumns ->
-                    val bgColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    // Header Strip
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(bgColor)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
                             .padding(12.dp)
                     ) {
-                        rowColumns.forEach { col ->
+                        headers.forEach { header ->
                             Text(
-                                text = col,
+                                text = header,
                                 modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 1.dp)
+
+                    // Data Rows
+                    dataRows.forEachIndexed { index, rowColumns ->
+                        val bgColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bgColor)
+                                .padding(12.dp)
+                        ) {
+                            rowColumns.forEach { col ->
+                                Text(
+                                    text = col,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 1.dp)
+                    }
                 }
+                parsedTable = true
             }
-            return
+        }
+
+        if (!parsedTable && remainingText.isNotBlank()) {
+            // Fallback text if no table
+            Text(
+                text = remainingText,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
         }
     }
-
-    // Fallback: standard styled text
-    Text(
-        text = result,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface
-    )
 }
