@@ -29,6 +29,13 @@ class HistoryManager(context: Context) {
         return gson.fromJson(json, type)
     }
 
+    fun deleteHistoryItem(item: NutritionHistoryItem) {
+        val currentList = loadHistory().toMutableList()
+        currentList.remove(item)
+        val json = gson.toJson(currentList)
+        prefs.edit().putString(HISTORY_KEY, json).apply()
+    }
+
     fun clearHistory() {
         prefs.edit().remove(HISTORY_KEY).apply()
     }

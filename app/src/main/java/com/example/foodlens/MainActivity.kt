@@ -135,11 +135,10 @@ fun FoodLensAppShell(viewModel: MainViewModel) {
                 }
                 "scan" -> FoodLensScreen(viewModel)
                 "history" -> {
-                    val historyList by viewModel.historyList.collectAsState()
-                    ActivityScreen(historyList)
+                    ActivityScreen(viewModel)
                 }
                 "reports" -> {
-                    ReportsScreen()
+                    ReportsScreen(viewModel)
                 }
                 "profile" -> {
                     ProfileScreen(viewModel)

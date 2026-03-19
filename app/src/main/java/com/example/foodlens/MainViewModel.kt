@@ -87,6 +87,11 @@ class MainViewModel : ViewModel() {
         _heightCm.value = height
     }
 
+    fun deleteHistoryItem(item: NutritionHistoryItem) {
+        historyManager?.deleteHistoryItem(item)
+        _historyList.value = historyManager?.loadHistory() ?: emptyList()
+    }
+
     override fun onCleared() {
         super.onCleared()
         offlineClassifier?.close()

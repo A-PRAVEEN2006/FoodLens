@@ -44,6 +44,10 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
     var showNameDialog by remember { mutableStateOf(false) }
     var inputName by remember { mutableStateOf("") }
 
+    var showBmiDialog by remember { mutableStateOf(false) }
+    var inputWeight by remember { mutableStateOf(if (weight > 0) weight.toString() else "") }
+    var inputHeight by remember { mutableStateOf(if (height > 0) height.toString() else "") }
+
     // Intercept blank username 
     LaunchedEffect(userName) {
         if (userName.isBlank()) {
@@ -76,6 +80,46 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                         }
                     }
                 ) { Text("Save") }
+            }
+        )
+    }
+
+    if (showBmiDialog) {
+        AlertDialog(
+            onDismissRequest = { showBmiDialog = false },
+            title = { Text("Biological Profile", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text("Enter your exact measurements to calculate your BMI natively:")
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = inputWeight,
+                        onValueChange = { inputWeight = it },
+                        label = { Text("Weight (kg)") },
+                        singleLine = true
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = inputHeight,
+                        onValueChange = { inputHeight = it },
+                        label = { Text("Height (cm)") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.saveProfileMetrics(
+                            inputWeight.toFloatOrNull() ?: 70f,
+                            inputHeight.toFloatOrNull() ?: 170f
+                        )
+                        showBmiDialog = false
+                    }
+                ) { Text("Save & Calculate") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBmiDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -200,7 +244,11 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                     Text(bmiCategory, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = SoftBlue)
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
-                        onClick = { showNameDialog = true },
+                        onClick = { 
+                            inputWeight = if (weight > 0) weight.toString() else ""
+                            inputHeight = if (height > 0) height.toString() else ""
+                            showBmiDialog = true 
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = SoftBlue),
                         shape = RoundedCornerShape(12.dp)
                     ) {
