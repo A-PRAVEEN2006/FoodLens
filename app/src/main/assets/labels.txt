@@ -1,0 +1,12 @@
+biryani
+burger
+butter_chicken
+dosa
+fresh_apple
+fresh_banana
+idli
+palak_paneer
+pizza
+rotten_apple
+rotten_banana
+samosa
