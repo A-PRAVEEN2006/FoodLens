@@ -44,6 +44,16 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+
+val SoftGreen = Color(0xFF66BB6A)
+val SoftBlue = Color(0xFF4FC3F7)
+val CardGray = Color(0xFFF5F5F5)
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -54,11 +64,85 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    FoodLensScreen(viewModel)
+                FoodLensAppShell(viewModel)
+            }
+        }
+    }
+}
+
+@Composable
+fun FoodLensAppShell(viewModel: MainViewModel) {
+    var selectedTab by remember { mutableStateOf("home") }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar(
+                containerColor = Color.White,
+                tonalElevation = 8.dp
+            ) {
+                NavigationBarItem(
+                    selected = selectedTab == "home",
+                    onClick = { selectedTab = "home" },
+                    icon = { Icon(Icons.Default.Home, "Home") },
+                    label = { Text("Home") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = SoftGreen, selectedTextColor = SoftGreen, indicatorColor = SoftGreen.copy(alpha = 0.2f))
+                )
+                NavigationBarItem(
+                    selected = selectedTab == "history",
+                    onClick = { selectedTab = "history" },
+                    icon = { Icon(Icons.AutoMirrored.Filled.List, "Activity") },
+                    label = { Text("Activity") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = SoftGreen, selectedTextColor = SoftGreen, indicatorColor = SoftGreen.copy(alpha = 0.2f))
+                )
+                
+                // Prominent Circular Camera Scan Button
+                NavigationBarItem(
+                    selected = selectedTab == "scan",
+                    onClick = { selectedTab = "scan" },
+                    icon = { 
+                        Box(
+                            modifier = Modifier.size(56.dp).clip(CircleShape).background(SoftGreen),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Add, "Scan", tint = Color.White) 
+                        }
+                    },
+                    colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent)
+                )
+
+                NavigationBarItem(
+                    selected = selectedTab == "reports",
+                    onClick = { selectedTab = "reports" },
+                    icon = { Icon(Icons.Default.Info, "Reports") },
+                    label = { Text("Reports") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = SoftGreen, selectedTextColor = SoftGreen, indicatorColor = SoftGreen.copy(alpha = 0.2f))
+                )
+                NavigationBarItem(
+                    selected = selectedTab == "profile",
+                    onClick = { selectedTab = "profile" },
+                    icon = { Icon(Icons.Default.Person, "Profile") },
+                    label = { Text("Profile") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = SoftGreen, selectedTextColor = SoftGreen, indicatorColor = SoftGreen.copy(alpha = 0.2f))
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+            when (selectedTab) {
+                "home" -> {
+                    val historyList by viewModel.historyList.collectAsState()
+                    DashboardScreen(viewModel, historyList)
+                }
+                "scan" -> FoodLensScreen(viewModel)
+                "history" -> {
+                    val historyList by viewModel.historyList.collectAsState()
+                    ActivityScreen(historyList)
+                }
+                "reports" -> {
+                    ReportsScreen()
+                }
+                "profile" -> {
+                    ProfileScreen(viewModel)
                 }
             }
         }
@@ -72,8 +156,6 @@ fun FoodLensScreen(viewModel: MainViewModel) {
     val selectedBitmap by viewModel.selectedImageBitmap.collectAsState()
     val nutritionState by viewModel.nutritionState.collectAsState()
     val isOfflineMode by viewModel.isOfflineMode.collectAsState()
-    val historyList by viewModel.historyList.collectAsState()
-    var showHistorySheet by remember { mutableStateOf(false) }
 
     // Gallery Launcher
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -118,16 +200,13 @@ fun FoodLensScreen(viewModel: MainViewModel) {
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
-            IconButton(onClick = { showHistorySheet = true }) {
-                Icon(Icons.AutoMirrored.Filled.List, contentDescription = "History")
-            }
         }
 
         // Image Placeholder
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(240.dp)
+                .height(180.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color.LightGray),
             contentAlignment = Alignment.Center
@@ -237,53 +316,6 @@ fun FoodLensScreen(viewModel: MainViewModel) {
                             )
                         }
                         else -> {}
-                    }
-                }
-            }
-        }
-
-        if (showHistorySheet) {
-            ModalBottomSheet(
-                onDismissRequest = { showHistorySheet = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text(
-                        "Nutrition History",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-                    if (historyList.isEmpty()) {
-                        Text("No past meals analyzed yet.")
-                        Spacer(modifier = Modifier.height(32.dp))
-                    } else {
-                        val groupedHistory = historyList.groupBy { it.dateString.substringBefore(" - ") }
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            groupedHistory.forEach { (date, items) ->
-                                item {
-                                    DailyMacroDashboard(date, items)
-                                }
-                                items(items) { item ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                                    ) {
-                                        Column(modifier = Modifier.padding(16.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(text = item.dateString, fontWeight = FontWeight.Bold)
-                                                Text(text = item.mode, color = MaterialTheme.colorScheme.primary)
-                                            }
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            NutritionResultComponent(result = item.nutritionText)
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -461,7 +493,8 @@ fun DailyMacroDashboard(date: String, items: List<NutritionHistoryItem>) {
         lines.forEach { line ->
             val lower = line.lowercase()
             if (lower.contains("|")) {
-                val num = Regex("\\d+(?:\\.\\d+)?").find(line.split("|").lastOrNull() ?: "")?.value?.toFloatOrNull() ?: 0f
+                val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(kcal|g|mg)", RegexOption.IGNORE_CASE).find(line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: "")
+                val num = match?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: 0f
                 if (lower.contains("calories")) totalCals += num
                 else if (lower.contains("protein")) totalProtein += num
                 else if (lower.contains("carbohydrates") || lower.contains("carbs")) totalCarbs += num

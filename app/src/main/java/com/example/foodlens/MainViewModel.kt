@@ -44,7 +44,24 @@ class MainViewModel : ViewModel() {
     private val _historyList = MutableStateFlow<List<NutritionHistoryItem>>(emptyList())
     val historyList: StateFlow<List<NutritionHistoryItem>> = _historyList.asStateFlow()
 
+    private val _userName = MutableStateFlow("")
+    val userName: StateFlow<String> = _userName.asStateFlow()
+
+    private val PREF_WEIGHT = "user_weight"
+    private val PREF_HEIGHT = "user_height"
+    private val _weightKg = MutableStateFlow(0f)
+    val weightKg: StateFlow<Float> = _weightKg.asStateFlow()
+    private val _heightCm = MutableStateFlow(0f)
+    val heightCm: StateFlow<Float> = _heightCm.asStateFlow()
+
+    private var sharedPrefs: android.content.SharedPreferences? = null
+
     fun initialize(context: Context) {
+        sharedPrefs = context.getSharedPreferences("FoodLensSettings", Context.MODE_PRIVATE)
+        _userName.value = sharedPrefs?.getString("user_name", "") ?: ""
+        _weightKg.value = sharedPrefs?.getFloat(PREF_WEIGHT, 70f) ?: 70f
+        _heightCm.value = sharedPrefs?.getFloat(PREF_HEIGHT, 170f) ?: 170f
+
         if (offlineClassifier == null) {
             offlineClassifier = OfflineClassifier(context)
             offlineClassifier?.initialize()
@@ -57,6 +74,17 @@ class MainViewModel : ViewModel() {
 
     fun toggleOfflineMode(isOffline: Boolean) {
         _isOfflineMode.value = isOffline
+    }
+
+    fun saveUserName(name: String) {
+        sharedPrefs?.edit()?.putString("user_name", name)?.apply()
+        _userName.value = name
+    }
+
+    fun saveProfileMetrics(weight: Float, height: Float) {
+        sharedPrefs?.edit()?.putFloat(PREF_WEIGHT, weight)?.putFloat(PREF_HEIGHT, height)?.apply()
+        _weightKg.value = weight
+        _heightCm.value = height
     }
 
     override fun onCleared() {
