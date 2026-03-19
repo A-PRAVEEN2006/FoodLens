@@ -3,10 +3,6 @@
     package="com.example.foodlens">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.CAMERA" />
-    
-    <!-- Required for camera use in some cases, though not strictly required for TakePicturePreview -->
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:allowBackup="true"
