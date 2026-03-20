@@ -20,7 +20,7 @@ class OfflineClassifier(private val context: Context) {
 
     fun initialize() {
         try {
-            val modelBuffer: MappedByteBuffer = FileUtil.loadMappedFile(context, "food_adulteration_model.tflite")
+            val modelBuffer: MappedByteBuffer = FileUtil.loadMappedFile(context, "model.tflite")
             val options = Interpreter.Options()
             interpreter = Interpreter(modelBuffer, options)
             labels = FileUtil.loadLabels(context, "labels.txt")
@@ -31,7 +31,7 @@ class OfflineClassifier(private val context: Context) {
     }
 
     fun infer(bitmap: Bitmap): String {
-        val tflite = interpreter ?: return "Model not initialized.\nPlease ensure 'food_adulteration_model.tflite' and 'labels.txt' are in the assets folder."
+        val tflite = interpreter ?: return "Model not initialized.\nPlease ensure 'model.tflite' and 'labels.txt' are in the assets folder."
         if (labels.isEmpty()) return "Labels not loaded."
 
         try {

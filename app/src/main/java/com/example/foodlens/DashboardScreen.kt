@@ -54,6 +54,14 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
     var inputWeight by remember { mutableStateOf(if (weight > 0) weight.toString() else "") }
     var inputHeight by remember { mutableStateOf(if (height > 0) height.toString() else "") }
 
+    val scanLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = com.journeyapps.barcodescanner.ScanContract()
+    ) { result ->
+        if (result.contents != null) {
+            viewModel.fetchBarcodeNutrition(result.contents)
+        }
+    }
+
     // Intercept blank username 
     LaunchedEffect(userName) {
         if (userName.isBlank()) {
@@ -188,8 +196,10 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
         weekData[6 - i] = dayCals
     }
     val targetChartMax = 2000f
-    // Prevent zero division sizes using a coerce buffer block (0.05f) 
-    val mappedRatios = weekData.map { (it / targetChartMax).coerceIn(0.05f, 1f) }
+    // Prevent zero division sizes using a precise visual boundary
+    val mappedRatios = weekData.map { 
+        if (it <= 0f) 0.02f else (it / targetChartMax).coerceIn(0.15f, 1f) 
+    }
 
     Column(
         modifier = Modifier
@@ -230,8 +240,19 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                     Text(displayName, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 }
             }
-            Row {
-                // Icons removed per user request
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(
+                    onClick = { 
+                        val options = com.journeyapps.barcodescanner.ScanOptions()
+                        options.setPrompt("Scan a retail food barcode for nutrition")
+                        options.setBeepEnabled(true)
+                        options.setOrientationLocked(false)
+                        scanLauncher.launch(options)
+                    },
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = SoftGreen.copy(alpha=0.15f), contentColor = SoftGreen)
+                ) { 
+                    Text("📷 Barcode", fontWeight = FontWeight.Bold) 
+                }
             }
         }
 
@@ -369,7 +390,11 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                 verticalAlignment = Alignment.Bottom
             ) {
                 mappedRatios.forEachIndexed { index, heightRatio ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                        if (weekData[index] > 0f) {
+                            Text("${weekData[index].toInt()}", fontSize = 10.sp, color = SoftBlue, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
                         Box(
                             modifier = Modifier
                                 .width(24.dp)

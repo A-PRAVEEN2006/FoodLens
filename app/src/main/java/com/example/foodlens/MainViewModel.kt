@@ -175,6 +175,73 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    fun fetchBarcodeNutrition(barcode: String) {
+        _nutritionState.value = NutritionState.Loading
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val url = java.net.URL("https://world.openfoodfacts.org/api/v0/product/$barcode.json")
+                val connection = url.openConnection() as java.net.HttpURLConnection
+                connection.requestMethod = "GET"
+                
+                val responseCode = connection.responseCode
+                if (responseCode == 200) {
+                    val reader = java.io.BufferedReader(java.io.InputStreamReader(connection.inputStream))
+                    val response = StringBuilder()
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        response.append(line)
+                    }
+                    reader.close()
+                    
+                    val jsonResponse = org.json.JSONObject(response.toString())
+                    if (jsonResponse.getInt("status") == 1) {
+                        val product = jsonResponse.getJSONObject("product")
+                        val productName = product.optString("product_name", "Unknown Product")
+                        
+                        val nutriments = product.optJSONObject("nutriments")
+                        if (nutriments != null) {
+                            val cals = nutriments.optDouble("energy-kcal_100g", 0.0)
+                            val protein = nutriments.optDouble("proteins_100g", 0.0)
+                            val carbs = nutriments.optDouble("carbohydrates_100g", 0.0)
+                            val fat = nutriments.optDouble("fat_100g", 0.0)
+                            val fiber = nutriments.optDouble("fiber_100g", 0.0)
+                            val sugars = nutriments.optDouble("sugars_100g", 0.0)
+                            val sodium = nutriments.optDouble("sodium_100g", 0.0)
+                            
+                            val markdownResult = """
+                                Food Name: **$productName**
+                                Tags: Barcode Scan, OpenFoodFacts
+                                
+                                Based on standard 100g portion sizes:
+                                | Nutrient | Amount |
+                                |---|---|
+                                | Total Calories | ${cals.toInt()} kcal |
+                                | Protein | ${protein.toInt()} g |
+                                | Carbohydrates | ${carbs.toInt()} g |
+                                | Fats | ${fat.toInt()} g |
+                                | Fiber | ${fiber.toInt()} g |
+                                | Sugars | ${sugars.toInt()} g |
+                                | Sodium | ${sodium.toInt()} mg |
+                            """.trimIndent()
+                            
+                            _nutritionState.value = NutritionState.Success(markdownResult)
+                            saveResultToHistory(markdownResult, "Barcode")
+                        } else {
+                            _nutritionState.value = NutritionState.Error("Nutrition data absent for barcode.")
+                        }
+                    } else {
+                        _nutritionState.value = NutritionState.Error("Product not found in OpenFoodFacts database.")
+                    }
+                } else {
+                    _nutritionState.value = NutritionState.Error("API Network Error: $responseCode")
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _nutritionState.value = NutritionState.Error(e.message ?: "Unknown scanning error.")
+            }
+        }
+    }
+
     private fun compressAndEncodeImage(originalBitmap: Bitmap): String {
         // Max dimensions
         val maxWidth = 1024
