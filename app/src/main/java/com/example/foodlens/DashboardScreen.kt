@@ -1,6 +1,7 @@
 package com.example.foodlens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -8,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
@@ -17,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -241,18 +244,7 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(
-                    onClick = { 
-                        val options = com.journeyapps.barcodescanner.ScanOptions()
-                        options.setPrompt("Scan a retail food barcode for nutrition")
-                        options.setBeepEnabled(true)
-                        options.setOrientationLocked(false)
-                        scanLauncher.launch(options)
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = SoftGreen.copy(alpha=0.15f), contentColor = SoftGreen)
-                ) { 
-                    Text("📷 Barcode", fontWeight = FontWeight.Bold) 
-                }
+                // Icons and barcode relocated to purely massive premium Dashboard Chassis layout below!
             }
         }
 
@@ -266,7 +258,42 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
             modifier = Modifier.padding(bottom = 24.dp)
         )
 
-        // 3. Primary Action Card (Calories Progress)
+        // 2.5 Premium Barcode Chassis
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp)
+                .clickable { 
+                    val options = com.journeyapps.barcodescanner.ScanOptions()
+                    options.setPrompt("Scan a retail food barcode using native hardware")
+                    options.setBeepEnabled(true)
+                    options.setOrientationLocked(false)
+                    scanLauncher.launch(options)
+                },
+            shape = RoundedCornerShape(24.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            colors = CardDefaults.cardColors(containerColor = SoftGreen.copy(alpha = 0.15f))
+        ) {
+            Row(
+                modifier = Modifier.padding(20.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Industrial Barcode Scanner", fontWeight = FontWeight.ExtraBold, color = SoftGreen, fontSize = 18.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Auto-fetch OpenFoodFacts databases natively", color = Color.Gray, fontSize = 13.sp)
+                }
+                Box(
+                    modifier = Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(SoftGreen),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("📷", fontSize = 24.sp)
+                }
+            }
+        }
+
+        // 3. Primary Action Card (Biometric Animations)
         Card(
             modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
             colors = CardDefaults.cardColors(containerColor = SoftBlue.copy(alpha = 0.1f)),
@@ -295,14 +322,7 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                     }
                 }
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.size(80.dp)) {
-                    CircularProgressIndicator(
-                        progress = { calsProgress },
-                        modifier = Modifier.fillMaxSize(),
-                        color = SoftBlue,
-                        strokeWidth = 8.dp,
-                        trackColor = SoftBlue.copy(alpha = 0.2f)
-                    )
-                    Text("${(calsProgress * 100).toInt()}%", fontWeight = FontWeight.Bold, color = Color.Black)
+                    AnimatedBodyType(bmiCategory)
                 }
             }
         }
@@ -408,5 +428,75 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                 }
             }
         }
+    }
+}
+
+@Composable
+fun AnimatedBodyType(category: String) {
+    val infiniteTransition = rememberInfiniteTransition(label = "body_anim")
+    
+    val emoji: String
+    val animScale: State<Float>
+    val animTranslationY: State<Float>
+
+    when (category) {
+        "Underweight" -> {
+            emoji = "🏃" // Fast pulse running
+            animScale = infiniteTransition.animateFloat(
+                initialValue = 0.9f, targetValue = 1.15f,
+                animationSpec = infiniteRepeatable(tween(350, easing = LinearEasing), RepeatMode.Reverse), label = "scale"
+            )
+            animTranslationY = infiniteTransition.animateFloat(
+                initialValue = -8f, targetValue = 4f,
+                animationSpec = infiniteRepeatable(tween(250, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "transY"
+            )
+        }
+        "Normal" -> {
+            emoji = "🧍" // Smooth floating
+            animScale = infiniteTransition.animateFloat(
+                initialValue = 0.96f, targetValue = 1.04f,
+                animationSpec = infiniteRepeatable(tween(1400, easing = EaseInOutSine), RepeatMode.Reverse), label = "scale"
+            )
+            animTranslationY = infiniteTransition.animateFloat(
+                initialValue = -12f, targetValue = 12f,
+                animationSpec = infiniteRepeatable(tween(1600, easing = EaseInOutSine), RepeatMode.Reverse), label = "transY"
+            )
+        }
+        "Overweight", "Obese" -> {
+            emoji = "🏋️" // Slow heavy bounce
+            animScale = infiniteTransition.animateFloat(
+                initialValue = 0.95f, targetValue = 1.06f,
+                animationSpec = infiniteRepeatable(tween(650, easing = EaseOutBounce), RepeatMode.Reverse), label = "scale"
+            )
+            animTranslationY = infiniteTransition.animateFloat(
+                initialValue = 0f, targetValue = 16f,
+                animationSpec = infiniteRepeatable(tween(850, easing = FastOutLinearInEasing), RepeatMode.Reverse), label = "transY"
+            )
+        }
+        else -> {
+            emoji = "👤"
+            animScale = remember { mutableStateOf(1f) }
+            animTranslationY = remember { mutableStateOf(0f) }
+        }
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(
+            text = emoji,
+            fontSize = 44.sp,
+            modifier = Modifier.graphicsLayer {
+                scaleX = animScale.value
+                scaleY = animScale.value
+                translationY = animTranslationY.value
+            }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        val label = when(category) {
+            "Underweight" -> "Slim"
+            "Normal" -> "Average"
+            "Overweight", "Obese" -> "Fatty"
+            else -> "Set"
+        }
+        Text(label, fontWeight = FontWeight.ExtraBold, color = SoftBlue, fontSize = 13.sp)
     }
 }
