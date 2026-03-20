@@ -22,6 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -244,7 +247,33 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Icons and barcode relocated to purely massive premium Dashboard Chassis layout below!
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(SoftGreen.copy(alpha = 0.15f))
+                        .clickable { 
+                            val options = com.journeyapps.barcodescanner.ScanOptions()
+                            options.setPrompt("Scan a retail food barcode")
+                            options.setBeepEnabled(true)
+                            options.setOrientationLocked(false)
+                            scanLauncher.launch(options)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(20.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val c = SoftGreen
+                        drawLine(c, Offset(w*0.1f, h*0.1f), Offset(w*0.1f, h*0.9f), strokeWidth = 5f, cap = StrokeCap.Round)
+                        drawLine(c, Offset(w*0.4f, h*0.1f), Offset(w*0.4f, h*0.9f), strokeWidth = 9f, cap = StrokeCap.Round)
+                        drawLine(c, Offset(w*0.65f, h*0.1f), Offset(w*0.65f, h*0.9f), strokeWidth = 4f, cap = StrokeCap.Round)
+                        drawLine(c, Offset(w*0.9f, h*0.1f), Offset(w*0.9f, h*0.9f), strokeWidth = 7f, cap = StrokeCap.Round)
+                        
+                        // Horizontal red laser beam intercepting the barcode
+                        drawLine(Color.Red.copy(alpha=0.6f), Offset(-4f, h*0.5f), Offset(w+4f, h*0.5f), strokeWidth = 3f, cap = StrokeCap.Round)
+                    }
+                }
             }
         }
 
@@ -257,41 +286,6 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
             color = Color.Black,
             modifier = Modifier.padding(bottom = 24.dp)
         )
-
-        // 2.5 Premium Barcode Chassis
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 24.dp)
-                .clickable { 
-                    val options = com.journeyapps.barcodescanner.ScanOptions()
-                    options.setPrompt("Scan a retail food barcode using native hardware")
-                    options.setBeepEnabled(true)
-                    options.setOrientationLocked(false)
-                    scanLauncher.launch(options)
-                },
-            shape = RoundedCornerShape(24.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            colors = CardDefaults.cardColors(containerColor = SoftGreen.copy(alpha = 0.15f))
-        ) {
-            Row(
-                modifier = Modifier.padding(20.dp).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text("Industrial Barcode Scanner", fontWeight = FontWeight.ExtraBold, color = SoftGreen, fontSize = 18.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("Auto-fetch OpenFoodFacts databases natively", color = Color.Gray, fontSize = 13.sp)
-                }
-                Box(
-                    modifier = Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(SoftGreen),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("📷", fontSize = 24.sp)
-                }
-            }
-        }
 
         // 3. Primary Action Card (Biometric Animations)
         Card(
