@@ -159,7 +159,7 @@ class MainViewModel : ViewModel() {
                 )
 
                 // 3. Network Call
-                val token = BuildConfig.NVAPI_KEY
+                val token = BuildConfig.NVAPI_KEY.replace("\"", "").trim()
                 val authHeader = "Bearer $token"
                 
                 val response = RetrofitClient.api.analyzeImage(authHeader, request)
