@@ -26,8 +26,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -50,10 +52,41 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.BorderStroke
 
-val SoftGreen = Color(0xFF66BB6A)
+val PremiumTeal = Color(0xFF00BFA5)
+val SoftIndigo = Color(0xFF5C6BC0)
+val GlassWhite = Color(0xCCFFFFFF)
+val VibrantCoral = Color(0xFFFF7043)
+val PremiumPurple = Color(0xFF7E57C2)
+val BackgroundSoft = Color(0xFFF8F9FE)
+
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier.shadow(8.dp, RoundedCornerShape(24.dp), clip = false),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = GlassWhite),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
+        content = content
+    )
+}
+
+val SoftGreen = Color(0xFF1B5E20) // Deep Forest Green
 val SoftBlue = Color(0xFF4FC3F7)
-val CardGray = Color(0xFFF5F5F5)
+val CardGray = Color(0xFFF9F9F9)
+val HealthScoreGreen = Color(0xFFE8F5E9)
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -70,9 +103,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FoodLensAppShell(viewModel: MainViewModel) {
     var selectedTab by remember { mutableStateOf("home") }
+    var selectedHistoryItem by remember { mutableStateOf<HistoryItem?>(null) }
+    val sheetState = rememberModalBottomSheetState()
 
     Scaffold(
         bottomBar = {
@@ -111,17 +147,17 @@ fun FoodLensAppShell(viewModel: MainViewModel) {
                 )
 
                 NavigationBarItem(
-                    selected = selectedTab == "reports",
-                    onClick = { selectedTab = "reports" },
-                    icon = { Icon(Icons.Default.Info, "Reports") },
-                    label = { Text("Reports") },
+                    selected = selectedTab == "ravana",
+                    onClick = { selectedTab = "ravana" },
+                    icon = { Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(if(selectedTab == "ravana") SoftGreen else Color.Gray), contentAlignment = Alignment.Center) { Text("R", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) } },
+                    label = { Text("Ravana") },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = SoftGreen, selectedTextColor = SoftGreen, indicatorColor = SoftGreen.copy(alpha = 0.2f))
                 )
                 NavigationBarItem(
                     selected = selectedTab == "profile",
                     onClick = { selectedTab = "profile" },
-                    icon = { Icon(Icons.Default.Person, "Profile") },
-                    label = { Text("Profile") },
+                    icon = { Icon(Icons.Default.Settings, "Settings") },
+                    label = { Text("Settings") },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = SoftGreen, selectedTextColor = SoftGreen, indicatorColor = SoftGreen.copy(alpha = 0.2f))
                 )
             }
@@ -131,18 +167,81 @@ fun FoodLensAppShell(viewModel: MainViewModel) {
             when (selectedTab) {
                 "home" -> {
                     val historyList by viewModel.historyList.collectAsState()
-                    DashboardScreen(viewModel, historyList)
+                    DashboardScreen(viewModel, historyList, onHistoryClick = { selectedHistoryItem = it })
                 }
                 "scan" -> FoodLensScreen(viewModel)
+                "ravana" -> RavanaChatScreen(viewModel)
                 "history" -> {
-                    ActivityScreen(viewModel)
-                }
-                "reports" -> {
-                    ReportsScreen(viewModel)
+                    ActivityScreen(viewModel, onHistoryClick = { selectedHistoryItem = it })
                 }
                 "profile" -> {
                     ProfileScreen(viewModel)
                 }
+            }
+        }
+    }
+
+    // Centered Detail Sheet
+    if (selectedHistoryItem != null) {
+        ModalBottomSheet(onDismissRequest = { selectedHistoryItem = null }, sheetState = sheetState) {
+            HistoryDetailView(selectedHistoryItem!!)
+        }
+    }
+}
+
+@Composable
+fun RavanaChatScreen(viewModel: MainViewModel) {
+    val chatHistory by viewModel.ravanaChatHistory.collectAsState()
+    val isTyping by viewModel.isRavanaTyping.collectAsState()
+    var userText by remember { mutableStateOf("") }
+    val scrollState = rememberScrollState()
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Chat with Ravana", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp))
+        
+        Column(modifier = Modifier.weight(1f).verticalScroll(scrollState)) {
+            chatHistory.forEach { msg ->
+                val isAssistant = msg.role == "assistant"
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = if (isAssistant) Arrangement.Start else Arrangement.End
+                ) {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = if (isAssistant) Color(0xFFF0F0F0) else PremiumTeal),
+                        modifier = Modifier.widthIn(max = 280.dp)
+                    ) {
+                        Text(
+                            text = msg.content,
+                            modifier = Modifier.padding(12.dp),
+                            color = if (isAssistant) Color.Black else Color.White
+                        )
+                    }
+                }
+            }
+            if (isTyping) {
+                Text("Ravana is typing...", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, fontSize = 12.sp, color = Color.Gray)
+            }
+        }
+        
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = userText,
+                onValueChange = { userText = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Talk to Ravana...") },
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(
+                onClick = { 
+                    viewModel.sendRavanaMessage(userText)
+                    userText = ""
+                },
+                modifier = Modifier.background(PremiumTeal, CircleShape)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Send", tint = Color.White)
             }
         }
     }
@@ -185,29 +284,31 @@ fun FoodLensScreen(viewModel: MainViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp)
             .systemBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "FoodLens",
                 style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = PremiumTeal
             )
         }
 
-        // Image Placeholder
+        // Shrunk Image Placeholder
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(180.dp)
+                .height(140.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color.LightGray),
+                .background(Color(0xFFF5F5F5)),
             contentAlignment = Alignment.Center
         ) {
             if (selectedBitmap != null) {
@@ -228,34 +329,44 @@ fun FoodLensScreen(viewModel: MainViewModel) {
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Buttons
+        // Compact Buttons
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Button(onClick = { cameraLauncher.launch() }) {
-                Text("Take Photo")
+            OutlinedButton(
+                onClick = { cameraLauncher.launch() },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                Text("Take Photo", fontSize = 13.sp)
             }
-            Button(onClick = { galleryLauncher.launch("image/*") }) {
-                Text("Choose Image")
+            OutlinedButton(
+                onClick = { galleryLauncher.launch("image/*") },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                Text("Choose Image", fontSize = 13.sp)
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Mode Toggle
+        // Compact Mode Toggle
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "Online", fontWeight = if (!isOfflineMode) FontWeight.Bold else FontWeight.Normal)
+            Text(text = "Online", fontSize = 12.sp, color = if (!isOfflineMode) PremiumTeal else Color.Gray, fontWeight = if (!isOfflineMode) FontWeight.Bold else FontWeight.Normal)
             Switch(
                 checked = isOfflineMode,
                 onCheckedChange = { viewModel.toggleOfflineMode(it) },
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.padding(horizontal = 8.dp).scale(0.8f)
             )
-            Text(text = "Offline", fontWeight = if (isOfflineMode) FontWeight.Bold else FontWeight.Normal)
+            Text(text = "Offline", fontSize = 12.sp, color = if (isOfflineMode) PremiumTeal else Color.Gray, fontWeight = if (isOfflineMode) FontWeight.Bold else FontWeight.Normal)
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -276,36 +387,32 @@ fun FoodLensScreen(viewModel: MainViewModel) {
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Results Card
+        // Results Card (Expanded & Prominent)
         if (nutritionState !is NutritionState.Idle) {
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
-                        .verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     contentAlignment = Alignment.TopStart
                 ) {
                     when (nutritionState) {
                         is NutritionState.Loading -> {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.fillMaxWidth().padding(top = 32.dp)
-                            ) {
-                                CircularProgressIndicator()
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text("Analyzing food...")
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text("Nutritionist is analyzing...", fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
+                                ShimmerItem(height = 20.dp, widthFraction = 0.6f)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                ShimmerItem(height = 150.dp, widthFraction = 1f)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                ShimmerItem(height = 20.dp, widthFraction = 0.8f)
                             }
                         }
                         is NutritionState.Success -> {
                             val result = (nutritionState as NutritionState.Success).result
-                            NutritionResultComponent(result = result)
+                            NutritionResultComponent(result = result, viewModel = viewModel)
                         }
                         is NutritionState.Error -> {
                             val error = (nutritionState as NutritionState.Error).message
@@ -323,165 +430,207 @@ fun FoodLensScreen(viewModel: MainViewModel) {
 }
 
 @Composable
-fun NutritionResultComponent(result: String) {
-    var foodName: String? = null
-    var remainingText = result
-
-    // Extract Headers
+fun NutritionResultComponent(result: String, viewModel: MainViewModel) {
+    var portionMultiplier by remember { mutableIntStateOf(1) }
+    
     val rawLines = result.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-    val foodNameLine = rawLines.firstOrNull { it.lowercase().startsWith("food name:") || it.lowercase().startsWith("class:") }
-    val tagsLine = rawLines.firstOrNull { it.lowercase().startsWith("tags:") }
+    val foodNameLine = rawLines.firstOrNull { it.lowercase().startsWith("food name:") }
+    val scoreLine = rawLines.firstOrNull { it.lowercase().startsWith("score:") }
     
-    var tagsList: List<String> = emptyList()
-    if (tagsLine != null) {
-        tagsList = tagsLine.substringAfter(":").split(",").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotEmpty() }
-    }
-    if (foodNameLine != null) {
-        foodName = foodNameLine.substringAfter(":").trim().removeSurrounding("**").removeSurrounding("*")
-    }
+    val foodName = foodNameLine?.substringAfter(":")?.trim()?.removeSurrounding("**")?.removeSurrounding("*")?.ifEmpty { "Mixed Meal" } ?: "Mixed Meal"
     
-    // Clean up
-    remainingText = rawLines.filter { 
-        it != foodNameLine && it != tagsLine && !it.lowercase().contains("offline prediction") && !it.contains("----") 
-    }.joinToString("\n")
+    var todayCals = 0
+    var prot = "0g"
+    var fat = "0g"
+    var carbs = "0g"
+    var fiber = "0g"
+    val itemBreakdown = mutableListOf<Pair<String, String>>()
+    
+    // ... Parsing stays the same (keeping robust logic) ...
+    if (result.contains("|") && result.contains("---")) {
+        val tableLines = result.split("\n").map { it.trim() }.filter { it.startsWith("|") && !it.contains("---") }
+        if (tableLines.size >= 2) {
+            var calcCals = 0
+            var calcProt = 0f
+            var calcCarbs = 0f
+            var calcFat = 0f
+            var calcFiber = 0f
+            
+            tableLines.forEach { line ->
+                val lowerLine = line.lowercase()
+                if (!lowerLine.contains("total") && !lowerLine.contains("item")) {
+                    val cells = line.split("|").filter { it.isNotBlank() }.map { it.trim() }
+                    if (cells.size >= 7) {
+                        val c = Regex("\\d+").find(cells[2])?.value?.toIntOrNull() ?: 0
+                        val p = Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f
+                        val cb = Regex("\\d+").find(cells[4])?.value?.toFloatOrNull() ?: 0f
+                        val f = Regex("\\d+").find(cells[5])?.value?.toFloatOrNull() ?: 0f
+                        val fb = Regex("\\d+").find(cells[6])?.value?.toFloatOrNull() ?: 0f
+                        calcCals += c
+                        calcProt += p
+                        calcCarbs += cb
+                        calcFat += f
+                        calcFiber += fb
+                        itemBreakdown.add(cells[0] to "$c Cal")
+                    } else if (cells.size >= 3) {
+                         val c = Regex("\\d+").find(cells[2])?.value?.toIntOrNull() ?: 0
+                         itemBreakdown.add(cells[0] to "$c Cal")
+                         calcCals += c
+                    }
+                }
+            }
+            val totalRow = tableLines.find { line -> line.lowercase().contains("total") }
+            if (totalRow != null) {
+                val cells = totalRow.split("|").filter { it.isNotBlank() }.map { it.trim() }
+                if (cells.size >= 7) {
+                    todayCals = Regex("\\d+").find(cells[2])?.value?.toIntOrNull() ?: 0
+                    prot = cells[3]; carbs = cells[4]; fat = cells[5]; fiber = cells[6]
+                }
+            }
+            if (todayCals == 0 && calcCals > 0) {
+                todayCals = calcCals; prot = "${calcProt.toInt()}g"; carbs = "${calcCarbs.toInt()}g"; fat = "${calcFat.toInt()}g"; fiber = "${calcFiber.toInt()}g"
+            }
+        }
+    }
 
-    var portionMultiplier by remember { mutableFloatStateOf(1f) }
+    val displayCals = (todayCals * portionMultiplier)
+    val displayProt = if (prot.contains("g")) "${(Regex("\\d+").find(prot)?.value?.toFloatOrNull() ?: 0f) * portionMultiplier}g" else prot
+    val displayCarbs = if (carbs.contains("g")) "${(Regex("\\d+").find(carbs)?.value?.toFloatOrNull() ?: 0f) * portionMultiplier}g" else carbs
+    val displayFat = if (fat.contains("g")) "${(Regex("\\d+").find(fat)?.value?.toFloatOrNull() ?: 0f) * portionMultiplier}g" else fat
+    val displayFiber = if (fiber.contains("g")) "${(Regex("\\d+").find(fiber)?.value?.toFloatOrNull() ?: 0f) * portionMultiplier}g" else fiber
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (foodName != null) {
-            Text(
-                text = foodName.uppercase(),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 8.dp).align(Alignment.CenterHorizontally)
-            )
+    Column(modifier = Modifier.fillMaxWidth().background(
+        Brush.verticalGradient(listOf(Color(0xFFEDE7F6), BackgroundSoft, Color.White))
+    )) {
+        // 1. Hero Header (Mesh Gradient style)
+        Box(modifier = Modifier.fillMaxWidth().height(160.dp)) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(Brush.radialGradient(listOf(PremiumPurple.copy(alpha = 0.2f), Color.Transparent), center = Offset(size.width, 0f), radius = size.width))
+                drawCircle(Brush.radialGradient(listOf(PremiumTeal.copy(alpha = 0.15f), Color.Transparent), center = Offset(0f, size.height), radius = size.width))
+            }
+            
+            Column(modifier = Modifier.padding(24.dp).align(Alignment.BottomStart)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = foodName, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color(0xFF1A237E), modifier = Modifier.weight(1f))
+                    // Multiplier Switch
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.background(GlassWhite, RoundedCornerShape(16.dp)).padding(4.dp)) {
+                        IconButton(onClick = { if (portionMultiplier > 1) portionMultiplier-- }, modifier = Modifier.size(32.dp)) {
+                            Text("-", fontWeight = FontWeight.Bold, color = PremiumPurple)
+                        }
+                        Text("x$portionMultiplier", fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 4.dp), color = PremiumPurple, fontSize = 14.sp)
+                        IconButton(onClick = { portionMultiplier++ }, modifier = Modifier.size(32.dp)) {
+                            Text("+", fontWeight = FontWeight.Bold, color = PremiumPurple)
+                        }
+                    }
+                }
+            }
         }
 
-        if (tagsList.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.Center
+        Column(modifier = Modifier.padding(20.dp).fillMaxWidth()) {
+            // 2. Main Calories Circle Card
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(24.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("TOTAL CALORIES", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray, letterSpacing = 2.sp)
+                        Text("$displayCals", fontSize = 56.sp, fontWeight = FontWeight.Black, color = PremiumPurple)
+                        Text("kcal", fontSize = 16.sp, color = Color.Gray)
+                    }
+                    Box(modifier = Modifier.size(80.dp).clip(CircleShape).background(PremiumPurple.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+                        Text("🔥", fontSize = 40.sp)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // 3. Elegant Macro Grid
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                CompactMacroCard("Protein", displayProt, "🥩", Color(0xFFEF5350), Modifier.weight(1f))
+                CompactMacroCard("Carbs", displayCarbs, "🍞", Color(0xFF66BB6A), Modifier.weight(1f))
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                CompactMacroCard("Fat", displayFat, "💧", Color(0xFFFFA726), Modifier.weight(1f))
+                CompactMacroCard("Fiber", displayFiber, "🥗", Color(0xFF26A69A), Modifier.weight(1f))
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+            
+            Text("ITEMIZED BREAKDOWN", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.Gray, letterSpacing = 1.sp)
+            Spacer(modifier = Modifier.height(12.dp))
+            
+            // 4. Breakdown List on Glass
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    itemBreakdown.forEachIndexed { index, pair ->
+                        Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(pair.first, fontWeight = FontWeight.Bold, color = Color.DarkGray)
+                            Text(pair.second, color = PremiumPurple, fontWeight = FontWeight.Bold)
+                        }
+                        if (index < itemBreakdown.size - 1) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = Color(0xFFEEEEEE))
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(40.dp))
+            
+            // 5. Final Action
+            Button(
+                onClick = { 
+                    val finalizedResult = """
+                        Food Name: $foodName
+                        Portion: x$portionMultiplier
+                        | Nutrient | Amount |
+                        |---|---|
+                        | Total Calories | $displayCals |
+                        | Protein | $displayProt |
+                        | Carbohydrates | $displayCarbs |
+                        | Fats | $displayFat |
+                        | Fiber | $displayFiber |
+                    """.trimIndent()
+                    viewModel.saveMultipliedResult(finalizedResult)
+                    viewModel.resetNutritionState()
+                }, 
+                modifier = Modifier.fillMaxWidth().height(60.dp).shadow(12.dp, RoundedCornerShape(30.dp)), 
+                shape = RoundedCornerShape(30.dp), 
+                colors = ButtonDefaults.buttonColors(containerColor = PremiumPurple)
             ) {
-                tagsList.forEach { tag ->
-                    AssistChip(
-                        onClick = { },
-                        label = { Text(tag) },
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
+                Text("SAVE RECORD", fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = Color.White)
             }
-        }
-
-        var parsedTable = false
-        if (remainingText.contains("|") && remainingText.contains("---")) {
-            val lines = remainingText.split("\n").map { it.trim() }.filter { it.isNotBlank() && it.startsWith("|") }
-            if (lines.size >= 3) {
-                val headers = lines[0].split("|").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotBlank() }
-                val dataRows = lines.drop(2).map { row -> row.split("|").map { it.trim().removeSurrounding("**").removeSurrounding("*") }.filter { it.isNotBlank() } }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                ) {
-                    // Portion Adjuster Strip
-                    Row(
-                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Portion Multiplier:", fontWeight = FontWeight.Bold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(
-                                onClick = { if (portionMultiplier > 0.25f) portionMultiplier -= 0.25f }, 
-                                modifier = Modifier.size(36.dp), 
-                                contentPadding = PaddingValues(0.dp)
-                            ) { Text("-") }
-                            
-                            val multText = if (portionMultiplier % 1.0f == 0.0f) portionMultiplier.toInt().toString() else "%.2f".format(portionMultiplier)
-                            Text(
-                                text = "x$multText",
-                                modifier = Modifier.width(64.dp),
-                                textAlign = TextAlign.Center,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            
-                            OutlinedButton(
-                                onClick = { portionMultiplier += 0.25f }, 
-                                modifier = Modifier.size(36.dp), 
-                                contentPadding = PaddingValues(0.dp)
-                            ) { Text("+") }
-                        }
-                    }
-
-                    // Header Strip
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(12.dp)
-                    ) {
-                        headers.forEach { header ->
-                            Text(
-                                text = header,
-                                modifier = Modifier.weight(1f),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-
-                    // Data Rows
-                    dataRows.forEachIndexed { index, rowColumns ->
-                        val bgColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(bgColor)
-                                .padding(12.dp)
-                        ) {
-                            rowColumns.forEach { col ->
-                                var displayCol = col
-                                if (portionMultiplier != 1f) {
-                                    displayCol = displayCol.replace(Regex("\\d+(?:\\.\\d+)?")) { matchResult ->
-                                        val floatNum = matchResult.value.toFloatOrNull()
-                                        if (floatNum != null) {
-                                            val newNum = floatNum * portionMultiplier
-                                            if (newNum % 1.0 == 0.0) newNum.toInt().toString() else "%.1f".format(newNum)
-                                        } else matchResult.value
-                                    }
-                                }
-                                Text(
-                                    text = displayCol,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 1.dp)
-                    }
-                }
-                parsedTable = true
-            }
-        }
-
-        if (!parsedTable && remainingText.isNotBlank()) {
-            Text(
-                text = remainingText,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)
-            )
         }
     }
 }
 
 @Composable
-fun DailyMacroDashboard(date: String, items: List<NutritionHistoryItem>) {
+fun CompactMacroCard(label: String, value: String, emoji: String, color: Color, modifier: Modifier) {
+    GlassCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(emoji, fontSize = 24.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.DarkGray)
+            Text(label, fontSize = 12.sp, color = color, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun MacroSmallCard(label: String, value: String, emoji: String, modifier: Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFF9F9F9)),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(emoji, fontSize = 20.sp)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(label, fontSize = 11.sp, color = Color.Gray)
+            Text(value, fontWeight = FontWeight.Black, fontSize = 18.sp, color = Color.Black)
+        }
+    }
+}
+
+@Composable
+fun DailyMacroDashboard(date: String, items: List<HistoryItem>) {
     var totalCals = 0f
     var totalProtein = 0f
     var totalCarbs = 0f
@@ -489,15 +638,32 @@ fun DailyMacroDashboard(date: String, items: List<NutritionHistoryItem>) {
     
     items.forEach { item ->
         val lines = item.nutritionText.split("\n")
+        var foundTotal = false
         lines.forEach { line ->
             val lower = line.lowercase()
-            if (lower.contains("|")) {
-                val cellText = line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: ""
-                val num = Regex("\\d+(?:\\.\\d+)?").findAll(cellText).mapNotNull { it.value.toFloatOrNull() }.lastOrNull() ?: 0f
-                if (lower.contains("calories")) totalCals += num
-                else if (lower.contains("protein")) totalProtein += num
-                else if (lower.contains("carbohydrates") || lower.contains("carbs")) totalCarbs += num
-                else if (lower.contains("fats")) totalFats += num
+            if (lower.contains("|") && lower.contains("total")) {
+                val cells = line.split("|").filter { it.isNotBlank() }
+                if (cells.size >= 6) {
+                    totalCals += Regex("\\d+").find(cells[2])?.value?.toFloatOrNull() ?: 0f
+                    totalProtein += Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f
+                    totalCarbs += Regex("\\d+").find(cells[4])?.value?.toFloatOrNull() ?: 0f
+                    totalFats += Regex("\\d+").find(cells[5])?.value?.toFloatOrNull() ?: 0f
+                    foundTotal = true
+                }
+            }
+        }
+        if (!foundTotal) {
+            // Fallback: sum all rows
+            lines.drop(2).forEach { line ->
+                if (line.contains("|") && !line.lowercase().contains("item") && !line.lowercase().contains("---")) {
+                    val cells = line.split("|").filter { it.isNotBlank() }
+                    if (cells.size >= 6) {
+                        totalCals += Regex("\\d+").find(cells[2])?.value?.toFloatOrNull() ?: 0f
+                        totalProtein += Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f
+                        totalCarbs += Regex("\\d+").find(cells[4])?.value?.toFloatOrNull() ?: 0f
+                        totalFats += Regex("\\d+").find(cells[5])?.value?.toFloatOrNull() ?: 0f
+                    }
+                }
             }
         }
     }

@@ -23,26 +23,34 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import android.util.Base64
+import android.graphics.BitmapFactory
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import android.graphics.BitmapFactory
-import android.util.Base64
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistoryItem>) {
+fun DashboardScreen(
+    viewModel: MainViewModel, 
+    historyList: List<HistoryItem>,
+    onHistoryClick: (HistoryItem) -> Unit
+) {
     val userName by viewModel.userName.collectAsState()
     val avatarBase64 by viewModel.userAvatarBase64.collectAsState()
     val weight by viewModel.weightKg.collectAsState()
     val height by viewModel.heightCm.collectAsState()
+    val waterIntake by viewModel.waterIntake.collectAsState()
+    val stepsCount by viewModel.stepsCount.collectAsState()
+    val nutritionState by viewModel.nutritionState.collectAsState()
 
     val bmi = if (height > 0) weight / ((height / 100f) * (height / 100f)) else 0f
     val bmiCategory = when {
@@ -65,6 +73,17 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
     ) { result ->
         if (result.contents != null) {
             viewModel.fetchBarcodeNutrition(result.contents)
+        }
+    }
+
+    // Daily Reset Logic for Trackers
+    LaunchedEffect(Unit) {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val lastReset = viewModel.sharedPrefs?.getString("last_reset_date", "")
+        if (lastReset != today) {
+            viewModel.updateWaterIntake(-99) // Reset to 0
+            viewModel.resetDailySteps()
+            viewModel.sharedPrefs?.edit()?.putString("last_reset_date", today)?.apply()
         }
     }
 
@@ -157,13 +176,36 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
     val todayItems = historyList.filter { it.dateString.startsWith(todayStr) }
     todayItems.forEach { item ->
         val lines = item.nutritionText.split("\n")
+        var foundTotal = false
         lines.forEach { line ->
             val lower = line.lowercase()
-            if (lower.contains("|")) {
-                val cellText = line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: ""
-                val num = Regex("\\d+(?:\\.\\d+)?").findAll(cellText).mapNotNull { it.value.toFloatOrNull() }.lastOrNull() ?: 0f
-                if (lower.contains("calories")) todayCals += num
-                else if (lower.contains("protein")) todayProtein += num
+            if (lower.contains("|") && lower.contains("total")) {
+                val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                // Table: | empty | Item | Amount | Calories | Protein | Carbs | Fat | Fiber |
+                // Indices: 0       1      2        3          4         5       6     7
+                if (cells.size >= 5) {
+                    val calVal = Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f
+                    val protVal = Regex("\\d+").find(cells[4])?.value?.toFloatOrNull() ?: 0f
+                    if (calVal > 0f || protVal > 0f) {
+                        todayCals += calVal
+                        todayProtein += protVal
+                        foundTotal = true
+                    }
+                }
+            }
+        }
+        if (!foundTotal) {
+            // Fallback: sum all numbers in columns 3 and 4 for rows that look like data
+            lines.drop(2).forEach { line ->
+                if (line.contains("|") && !line.lowercase().contains("nutrient") && !line.lowercase().contains("---")) {
+                    val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                    if (cells.size >= 5) {
+                        val calVal = Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f
+                        val protVal = Regex("\\d+").find(cells[4])?.value?.toFloatOrNull() ?: 0f
+                        todayCals += calVal
+                        todayProtein += protVal
+                    }
+                }
             }
         }
     }
@@ -192,10 +234,11 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
         var dayCals = 0f
         itemsForDay.forEach { item ->
             val lines = item.nutritionText.split("\n")
-            lines.forEach { line ->
-                if (line.lowercase().contains("|") && line.lowercase().contains("calories")) {
-                    val cellText = line.split("|").filter { it.isNotBlank() }.lastOrNull() ?: ""
-                    dayCals += Regex("\\d+(?:\\.\\d+)?").findAll(cellText).mapNotNull { it.value.toFloatOrNull() }.lastOrNull() ?: 0f
+            val totalLine = lines.find { it.lowercase().contains("**total**") || it.lowercase().contains("| total |") }
+            if (totalLine != null) {
+                val cells = totalLine.split("|").map { it.trim() }
+                if (cells.size >= 4) {
+                    dayCals += Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f
                 }
             }
         }
@@ -207,220 +250,119 @@ fun DashboardScreen(viewModel: MainViewModel, historyList: List<NutritionHistory
         if (it <= 0f) 0.02f else (it / targetChartMax).coerceIn(0.15f, 1f) 
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White)
-            .padding(top = 16.dp, start = 16.dp, end = 16.dp)
-            .verticalScroll(rememberScrollState())
-    ) {
-        // 1. Top App Bar (Header)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFFEDE7F6), Color.White, Color.White)))
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+        // 1. Premium Header (Tappable for Profile)
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp, top = 24.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
+                .clickable { showBmiDialog = true }, 
+            horizontalArrangement = Arrangement.SpaceBetween, 
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(50.dp).clip(CircleShape).background(SoftBlue.copy(alpha = 0.3f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (avatarBase64.isNotBlank()) {
-                        val bytes = Base64.decode(avatarBase64, Base64.DEFAULT)
-                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        if (bitmap != null) {
-                            Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "Profile",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
-                    } else {
-                        Text(avatarChar, fontWeight = FontWeight.ExtraBold, color = SoftBlue, fontSize = 20.sp)
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text("Hello,", color = Color.Gray, fontSize = 14.sp)
-                    Text(displayName, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                }
+            Column {
+                Text("DAILY HUB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PremiumPurple, letterSpacing = 2.sp)
+                Text("Hello, $displayName!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(SoftGreen.copy(alpha = 0.15f))
-                        .clickable { 
-                            val options = com.journeyapps.barcodescanner.ScanOptions()
-                            options.setPrompt("Scan a retail food barcode")
-                            options.setBeepEnabled(true)
-                            options.setOrientationLocked(false)
-                            scanLauncher.launch(options)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.size(20.dp)) {
-                        val w = size.width
-                        val h = size.height
-                        val c = SoftGreen
-                        drawLine(c, Offset(w*0.1f, h*0.1f), Offset(w*0.1f, h*0.9f), strokeWidth = 5f, cap = StrokeCap.Round)
-                        drawLine(c, Offset(w*0.4f, h*0.1f), Offset(w*0.4f, h*0.9f), strokeWidth = 9f, cap = StrokeCap.Round)
-                        drawLine(c, Offset(w*0.65f, h*0.1f), Offset(w*0.65f, h*0.9f), strokeWidth = 4f, cap = StrokeCap.Round)
-                        drawLine(c, Offset(w*0.9f, h*0.1f), Offset(w*0.9f, h*0.9f), strokeWidth = 7f, cap = StrokeCap.Round)
-                        
-                        // Horizontal red laser beam intercepting the barcode
-                        drawLine(Color.Red.copy(alpha=0.6f), Offset(-4f, h*0.5f), Offset(w+4f, h*0.5f), strokeWidth = 3f, cap = StrokeCap.Round)
-                    }
+            Box(modifier = Modifier.size(50.dp).clip(CircleShape).background(PremiumPurple.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+                if (avatarBase64.isNotBlank()) {
+                    val bytes = Base64.decode(avatarBase64, Base64.DEFAULT)
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bitmap != null) Image(bitmap = bitmap.asImageBitmap(), "Profile", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Text(avatarChar, fontWeight = FontWeight.Bold, color = PremiumPurple, fontSize = 20.sp)
                 }
             }
         }
 
-        // 2. Greeting Section
-        Text(
-            text = "Keep track of\nyour health",
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            color = Color.Black,
-            modifier = Modifier.padding(bottom = 24.dp)
-        )
-
-        // 3. Primary Action Card (Biometric Animations)
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-            colors = CardDefaults.cardColors(containerColor = SoftBlue.copy(alpha = 0.1f)),
-            shape = RoundedCornerShape(24.dp),
-            elevation = CardDefaults.cardElevation(0.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(24.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Overall Health (BMI)", fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
-                    Text(bmiCategory, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = SoftBlue)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = { 
-                            inputWeight = if (weight > 0) weight.toString() else ""
-                            inputHeight = if (height > 0) height.toString() else ""
-                            showBmiDialog = true 
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = SoftBlue),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(if (bmi > 0) "BMI: %.1f".format(bmi) else "Set Profile")
-                    }
-                }
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(80.dp)) {
-                    AnimatedBodyType(bmiCategory)
-                }
-            }
-        }
-
-        // 4. Activity/Category Filters
-        val filters = listOf("Nutrition")
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(filters) { filter ->
-                val isSelected = filter == "Nutrition" 
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { },
-                    label = { Text(filter, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SoftGreen,
-                        selectedLabelColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                )
-            }
-        }
-
-        // 5. Informational Summary Cards (Row of 2)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Protein Card
-            Card(
-                modifier = Modifier.weight(1f),
-                colors = CardDefaults.cardColors(containerColor = CardGray),
-                shape = RoundedCornerShape(20.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Daily Protein", color = Color.Gray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        // 2. HERO: Animated Progress Ring
+        GlassCard(modifier = Modifier.fillMaxWidth().height(260.dp)) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${todayCals.toInt()}", fontSize = 48.sp, fontWeight = FontWeight.Black, color = PremiumPurple)
+                    Text("kcal consumed", fontSize = 14.sp, color = Color.Gray)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("${todayProtein.toInt()}g", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.Black)
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("${caloriesLeft.toInt()} kcal left", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00BFA5))
+                }
+                
+                Canvas(modifier = Modifier.size(200.dp)) {
+                    drawArc(
+                        color = Color(0xFFEEEEEE),
+                        startAngle = 135f,
+                        sweepAngle = 270f,
+                        useCenter = false,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(Color(0xFF7E57C2), Color(0xFF00BFA5), Color(0xFF7E57C2))),
+                        startAngle = 135f,
+                        sweepAngle = 270f * calsProgress,
+                        useCenter = false,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // 3. Quick Stats (Interactive Glass Cards)
+        Row(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("👣", fontSize = 24.sp)
+                            Text("STEPS COUNTER", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray, letterSpacing = 1.sp)
+                        }
+                        Text("$stepsCount", fontSize = 28.sp, fontWeight = FontWeight.Black, color = PremiumTeal)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Automatic Sensor Sync", fontSize = 12.sp, color = PremiumTeal, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // 4. Macro Progress Bar View
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text("PROTEIN TARGET", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray, letterSpacing = 1.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     LinearProgressIndicator(
                         progress = { proteinProgress },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                        color = SoftGreen,
-                        trackColor = SoftGreen.copy(alpha = 0.2f)
+                        modifier = Modifier.weight(1f).height(12.dp).clip(CircleShape),
+                        color = Color(0xFF00BFA5),
+                        trackColor = Color(0xFFEEEEEE)
                     )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text("${todayProtein.toInt()}g", fontWeight = FontWeight.Bold, color = Color(0xFF00BFA5))
                 }
-            }
-
-            // Calories Left Card
-            Card(
-                modifier = Modifier.weight(1f),
-                colors = CardDefaults.cardColors(containerColor = CardGray),
-                shape = RoundedCornerShape(20.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Calories Left", color = Color.Gray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("${caloriesLeft.toInt()} kcal", fontWeight = FontWeight.Bold, fontSize = 23.sp, color = Color.Black)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    LinearProgressIndicator(
-                        progress = { 1f - calsProgress },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                        color = SoftBlue,
-                        trackColor = SoftBlue.copy(alpha = 0.2f)
-                    )
-                }
+                Text("Goal: ${dailyProteinGoal.toInt()}g", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
             }
         }
 
-        // 6. Charts Section (Weekly Calories Overlook)
-        Text("Weekly Calories Overview", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.Black, modifier = Modifier.padding(bottom = 16.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(16.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            Spacer(modifier = Modifier.height(48.dp))
+        }
+
+        ExtendedFloatingActionButton(
+            onClick = { scanLauncher.launch(com.journeyapps.barcodescanner.ScanOptions()) },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
+            containerColor = PremiumPurple,
+            contentColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            elevation = FloatingActionButtonDefaults.elevation(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(160.dp).padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                mappedRatios.forEachIndexed { index, heightRatio ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                        if (weekData[index] > 0f) {
-                            Text("${weekData[index].toInt()}", fontSize = 10.sp, color = SoftBlue, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(4.dp))
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(24.dp)
-                                .fillMaxHeight(heightRatio) // Driven dynamically by 7-day calendar logic
-                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                .background(if (index == 6) SoftGreen else CardGray) // Highlight today
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(daysLabel[index], color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
+            Icon(Icons.Default.Search, "Scan")
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("SCAN NOW", fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.sp)
         }
     }
 }

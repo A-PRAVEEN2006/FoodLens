@@ -28,9 +28,9 @@ android {
         if (propertiesFile.exists()) {
             properties.load(propertiesFile.inputStream())
         }
-        val nvapiKey = properties.getProperty("NVAPI_KEY") ?: "\"NOT_FOUND\""
+        val rawKey = properties.getProperty("NVAPI_KEY")?.removeSurrounding("\"") ?: "NOT_FOUND"
         
-        buildConfigField("String", "NVAPI_KEY", nvapiKey)
+        buildConfigField("String", "NVAPI_KEY", "\"$rawKey\"")
     }
 
     buildTypes {

@@ -19,6 +19,12 @@ import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 
 sealed class NutritionState {
     object Idle : NutritionState()
@@ -27,7 +33,13 @@ sealed class NutritionState {
     data class Error(val message: String) : NutritionState()
 }
 
-class MainViewModel : ViewModel() {
+data class RavanaChatMessage(
+    val role: String,
+    val content: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+class MainViewModel : ViewModel(), SensorEventListener {
 
     private val _nutritionState = MutableStateFlow<NutritionState>(NutritionState.Idle)
     val nutritionState: StateFlow<NutritionState> = _nutritionState.asStateFlow()
@@ -41,8 +53,8 @@ class MainViewModel : ViewModel() {
     private var offlineClassifier: OfflineClassifier? = null
     private var historyManager: HistoryManager? = null
 
-    private val _historyList = MutableStateFlow<List<NutritionHistoryItem>>(emptyList())
-    val historyList: StateFlow<List<NutritionHistoryItem>> = _historyList.asStateFlow()
+    private val _historyList = MutableStateFlow<List<HistoryItem>>(emptyList())
+    val historyList: StateFlow<List<HistoryItem>> = _historyList.asStateFlow()
 
     private val _userName = MutableStateFlow("")
     val userName: StateFlow<String> = _userName.asStateFlow()
@@ -53,12 +65,33 @@ class MainViewModel : ViewModel() {
 
     private val PREF_WEIGHT = "user_weight"
     private val PREF_HEIGHT = "user_height"
+    private val PREF_WATER = "user_water_intake"
+    private val PREF_STEPS = "user_steps"
+    
     private val _weightKg = MutableStateFlow(0f)
     val weightKg: StateFlow<Float> = _weightKg.asStateFlow()
     private val _heightCm = MutableStateFlow(0f)
     val heightCm: StateFlow<Float> = _heightCm.asStateFlow()
 
-    private var sharedPrefs: android.content.SharedPreferences? = null
+    private val _ravanaChatHistory = MutableStateFlow<List<RavanaChatMessage>>(listOf(
+        RavanaChatMessage("assistant", "Hey there! I'm Ravana, your personal health AI. I can help you with diet plans, analyze your logs, and give you fitness tips. How can I help you today? 😊")
+    ))
+    val ravanaChatHistory: StateFlow<List<RavanaChatMessage>> = _ravanaChatHistory.asStateFlow()
+    
+    private val _isRavanaTyping = MutableStateFlow(false)
+    val isRavanaTyping: StateFlow<Boolean> = _isRavanaTyping.asStateFlow()
+
+    private val _waterIntake = MutableStateFlow(0)
+    val waterIntake: StateFlow<Int> = _waterIntake.asStateFlow()
+    
+    private val _stepsCount = MutableStateFlow(0)
+    val stepsCount: StateFlow<Int> = _stepsCount.asStateFlow()
+
+    var sharedPrefs: android.content.SharedPreferences? = null
+    private var sensorManager: SensorManager? = null
+    private var stepSensor: Sensor? = null
+    private var initialStepsAtReboot: Int = -1
+    private val PREF_INITIAL_STEPS = "initial_steps_at_reboot"
 
     fun initialize(context: Context) {
         sharedPrefs = context.getSharedPreferences("FoodLensSettings", Context.MODE_PRIVATE)
@@ -66,6 +99,10 @@ class MainViewModel : ViewModel() {
         _userAvatarBase64.value = sharedPrefs?.getString(PREF_AVATAR, "") ?: ""
         _weightKg.value = sharedPrefs?.getFloat(PREF_WEIGHT, 70f) ?: 70f
         _heightCm.value = sharedPrefs?.getFloat(PREF_HEIGHT, 170f) ?: 170f
+        
+        // Load daily trackers (resets logic should be here if date changes, done in Dashboard for now)
+        _waterIntake.value = sharedPrefs?.getInt(PREF_WATER, 0) ?: 0
+        _stepsCount.value = sharedPrefs?.getInt(PREF_STEPS, 0) ?: 0
 
         if (offlineClassifier == null) {
             offlineClassifier = OfflineClassifier(context)
@@ -75,6 +112,67 @@ class MainViewModel : ViewModel() {
             historyManager = HistoryManager(context)
             _historyList.value = historyManager?.loadHistory() ?: emptyList()
         }
+
+        loadChatHistory()
+
+        // Initialize Sensor
+        sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        initialStepsAtReboot = sharedPrefs?.getInt(PREF_INITIAL_STEPS, -1) ?: -1
+        
+        stepSensor?.let {
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        }
+    }
+
+    private fun saveChatHistory() {
+        val json = Gson().toJson(_ravanaChatHistory.value)
+        sharedPrefs?.edit()?.putString("ravana_chats", json)?.apply()
+    }
+
+    private fun loadChatHistory() {
+        val json = sharedPrefs?.getString("ravana_chats", null)
+        if (json != null) {
+            try {
+                val type = object : TypeToken<List<RavanaChatMessage>>() {}.type
+                val savedChats: List<RavanaChatMessage> = Gson().fromJson(json, type)
+                if (savedChats.isNotEmpty()) {
+                    _ravanaChatHistory.value = savedChats
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type == Sensor.TYPE_STEP_COUNTER) {
+            val totalStepsSinceReboot = event.values[0].toInt()
+            
+            if (initialStepsAtReboot == -1) {
+                // First time sensor seen today or overall
+                initialStepsAtReboot = totalStepsSinceReboot
+                sharedPrefs?.edit()?.putInt(PREF_INITIAL_STEPS, initialStepsAtReboot)?.apply()
+            }
+            
+            val dailySteps = (totalStepsSinceReboot - initialStepsAtReboot).coerceAtLeast(0)
+            // If the user manually added steps, we should probably add them to the sensor count?
+            // For now, let's keep it clean: Sensor count is primary.
+            _stepsCount.value = dailySteps
+            sharedPrefs?.edit()?.putInt(PREF_STEPS, dailySteps)?.apply()
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    fun resetDailySteps() {
+        // Called when date changes, reset initialStepsAtReboot to current total
+        // We'll need a way to get the current sensor value without a change event? 
+        // No, we just wait for the next event and set initialStepsAtReboot = current
+        initialStepsAtReboot = -1 
+        sharedPrefs?.edit()?.putInt(PREF_INITIAL_STEPS, -1)?.apply()
+        _stepsCount.value = 0
+        sharedPrefs?.edit()?.putInt(PREF_STEPS, 0)?.apply()
     }
 
     fun toggleOfflineMode(isOffline: Boolean) {
@@ -108,9 +206,94 @@ class MainViewModel : ViewModel() {
         _userAvatarBase64.value = base64Str
     }
 
-    fun deleteHistoryItem(item: NutritionHistoryItem) {
+    fun updateWaterIntake(delta: Int) {
+        val newVal = (_waterIntake.value + delta).coerceAtLeast(0)
+        sharedPrefs?.edit()?.putInt(PREF_WATER, newVal)?.apply()
+        _waterIntake.value = newVal
+    }
+
+    fun updateSteps(steps: Int) {
+        sharedPrefs?.edit()?.putInt(PREF_STEPS, steps)?.apply()
+        _stepsCount.value = steps
+    }
+
+    fun sendRavanaMessage(userQuery: String) {
+        if (userQuery.isBlank()) return
+        
+        val userMsg = RavanaChatMessage("user", userQuery)
+        _ravanaChatHistory.value += userMsg
+        saveChatHistory()
+        _isRavanaTyping.value = true
+        
+        viewModelScope.launch {
+            try {
+                val contextPrompt = "You are Ravana, a helpful and expert health and fitness AI coach. Your goal is to guide the user (name: ${_userName.value}) with food tracking, workout tips, and overall wellness. Be conversational, encouraging, and highly knowledgeable about nutrition. Keep responses concise and friendly."
+                
+                val request = NvidiaChatRequest(
+                    messages = listOf(
+                        Message(role = "system", content = listOf(Content("text", contextPrompt))),
+                        Message(role = "user", content = listOf(Content("text", userQuery)))
+                    )
+                )
+                
+                val token = BuildConfig.NVAPI_KEY.replace("\"", "").trim()
+                val response = RetrofitClient.api.analyzeImage("Bearer $token", request)
+                val reply = response.choices.firstOrNull()?.message?.content ?: "Sorry, I'm having trouble connecting right now."
+                
+                _ravanaChatHistory.value += RavanaChatMessage("assistant", reply)
+                saveChatHistory()
+            } catch (e: Exception) {
+                _ravanaChatHistory.value += RavanaChatMessage("assistant", "I encountered an error: ${e.message}")
+                saveChatHistory()
+            } finally {
+                _isRavanaTyping.value = false
+            }
+        }
+    }
+
+    fun saveMultipliedResult(finalizedMarkdown: String) {
+        val newItem = HistoryItem(
+            imagePath = "", // Placeholder or from current preview
+            nutritionText = finalizedMarkdown,
+            mode = "Online",
+            dateString = SimpleDateFormat("MMM dd, yyyy - hh:mm a", Locale.getDefault()).format(Date())
+        )
+        historyManager?.saveHistoryItem(newItem)
+        _historyList.value = (historyManager?.loadHistory() ?: emptyList())
+    }
+
+    fun resetNutritionState() {
+        _nutritionState.value = NutritionState.Idle
+        _selectedImageBitmap.value = null
+    }
+
+    fun deleteHistoryItem(item: HistoryItem) {
         historyManager?.deleteHistoryItem(item)
         _historyList.value = historyManager?.loadHistory() ?: emptyList()
+    }
+
+    fun clearAllHistory() {
+        historyManager?.clearHistory()
+        _historyList.value = emptyList()
+        _ravanaChatHistory.value = listOf(
+            RavanaChatMessage("assistant", "History cleared! I'm ready to start fresh with your next scan. 😊")
+        )
+        saveChatHistory()
+    }
+
+    fun resetProfile() {
+        sharedPrefs?.edit()?.clear()?.apply()
+        _userName.value = ""
+        _userAvatarBase64.value = ""
+        _weightKg.value = 70f
+        _heightCm.value = 170f
+        _waterIntake.value = 0
+        _stepsCount.value = 0
+        _historyList.value = emptyList()
+        _ravanaChatHistory.value = listOf(
+            RavanaChatMessage("assistant", "Profile reset! Let's build a new healthy journey together. 😊")
+        )
+        historyManager?.clearHistory()
     }
 
     override fun onCleared() {
@@ -145,9 +328,9 @@ class MainViewModel : ViewModel() {
                         Message(
                             role = "user",
                             content = listOf(
-                                Content(
+                                 Content(
                                     type = "text",
-                                    text = "Analyze this food image. On the very first line, STRICTLY output 'Food Name: ' followed by the highly specific regional or colloquial name of the food (e.g., 'Chettinad Chicken' instead of just 'Chicken'). On the second line, STRICTLY output 'Tags: ' followed by comma-separated dietary and allergen tags (e.g., 'Pure Veg, Contains Dairy, Contains Nuts'). Then, on the next line, output the nutritional result STRICTLY as a Markdown table. The table must have two columns: 'Nutrient' and 'Amount'. You MUST include rows for Total Calories, Protein, Carbohydrates, Fats, Fiber, Sugars, and Sodium with your estimated values. Do not output any other conversational text."
+                                    text = "Analyze this food image like Ravana, a pro nutritionist. Strictly follow this structure:\n1. 'Food Name: ' followed by the meal name.\n2. 'Tags: ' followed by dietary tags.\n3. 'Score: ' followed by a Health Score from 1 to 10 (e.g. 'Score: 8/10').\n4. A Markdown table breaking down the Main Dish and all Side Dishes separately. The table must have columns: Item, Amount, Calories, Protein, Carbs, Fats, Fiber.\nExample Table:\n| Item | Amount | Calories | Protein | Carbs | Fats | Fiber |\n|---|---|---|---|---|---|---|\n| Chicken Biryani | 1 plate | 389 | 24g | 45g | 20g | 2g |\n| Boiled Egg | 1 piece | 68 | 6g | 1g | 5g | 0g |\n| **Total** | | **457** | **30g** | **46g** | **25g** | **2g** |\nEnsure the 'Total' row is at the bottom. Do not include introductory text."
                                 ),
                                 Content(
                                     type = "image_url",
@@ -273,11 +456,12 @@ class MainViewModel : ViewModel() {
     private fun saveResultToHistory(resultText: String, mode: String) {
         val sdf = SimpleDateFormat("MMM dd, yyyy - hh:mm a", Locale.getDefault())
         val dateString = sdf.format(Date())
-        val item = NutritionHistoryItem(
-            System.currentTimeMillis(),
-            dateString,
-            resultText,
-            mode
+        val item = HistoryItem(
+            imagePath = "",
+            nutritionText = resultText,
+            mode = mode,
+            dateString = dateString,
+            timestamp = System.currentTimeMillis()
         )
         historyManager?.saveHistoryItem(item)
         _historyList.value = historyManager?.loadHistory() ?: emptyList()
