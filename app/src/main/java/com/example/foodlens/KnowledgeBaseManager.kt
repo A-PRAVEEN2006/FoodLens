@@ -33,25 +33,34 @@ class KnowledgeBaseManager(private val context: Context) {
 
     // --- Community Sync Logic ---
 
-    suspend fun syncWithCommunity(url: String): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * @return Pair(Success, Message)
+     */
+    suspend fun syncWithCommunity(url: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         try {
-            val json = URL(url).readText()
-            // Verify it's a valid map by attempting to parse it
+            val connection = URL(url).openConnection()
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            val json = connection.getInputStream().bufferedReader().use { it.readText() }
+            
+            // Verify it's a valid map
             val type = object : TypeToken<Map<String, Map<String, String>>>() {}.type
-            gson.fromJson<Map<String, Map<String, String>>>(json, type)
+            val communityMap: Map<String, Map<String, String>> = gson.fromJson(json, type)
+            
+            if (communityMap.isEmpty()) return@withContext false to "Sync complete, but the file was empty."
             
             prefs.edit().putString(COMMUNITY_KEY, json).apply()
-            true
+            true to "Successfully synced ${communityMap.size} foods!"
         } catch (e: Exception) {
             e.printStackTrace()
-            false
+            false to "Sync failed: ${e.message ?: "Network error"}"
         }
     }
 
     fun getCommunityItems(): Map<String, Map<String, String>> {
         val json = prefs.getString(COMMUNITY_KEY, null) ?: return emptyMap()
         val type = object : TypeToken<Map<String, Map<String, String>>>() {}.type
-        return gson.fromJson(json, type)
+        return try { gson.fromJson(json, type) } catch(e: Exception) { emptyMap() }
     }
 
     fun getAllKnowledge(): Map<String, Map<String, String>> {
@@ -65,14 +74,35 @@ class KnowledgeBaseManager(private val context: Context) {
 
     fun learnFromMarkdown(markdown: String) {
         try {
-            val nameMatch = Regex("Food Name:\\s*(.*)", RegexOption.IGNORE_CASE).find(markdown)
-            val foodName = nameMatch?.groupValues?.get(1)?.trim()?.removeSurrounding("**") ?: return
+            // Robust regex ensemble for capturing diverse AI response styles
+            val nameRegexes = listOf(
+                Regex("Food Name:\\s*(.*)", RegexOption.IGNORE_CASE),
+                Regex("Name of Dish:\\s*(.*)", RegexOption.IGNORE_CASE),
+                Regex("Dish:\\s*(.*)", RegexOption.IGNORE_CASE),
+                Regex("Item:\\s*(.*)", RegexOption.IGNORE_CASE),
+                Regex("\\*\\*Food:\\s*(.*)", RegexOption.IGNORE_CASE)
+            )
+            
+            var foodName: String? = null
+            for (regex in nameRegexes) {
+                val match = regex.find(markdown)
+                if (match != null) {
+                    foodName = match.groupValues[1].trim()
+                        .removeSurrounding("**")
+                        .removeSurrounding("__")
+                        .removeSuffix(":")
+                        .trim()
+                    break
+                }
+            }
+
+            if (foodName == null) return
             
             val nutritionMap = mutableMapOf<String, String>()
             val lines = markdown.split("\n")
             lines.forEach { line ->
                 if (line.contains("|") && !line.lowercase().contains("nutrient") && !line.lowercase().contains("---") && !line.lowercase().contains("item")) {
-                    val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                    val cells = line.split("|").map { it.trim().removeSurrounding("**").removeSurrounding("__") }
                     if (cells.size >= 3) {
                         val key = cells[1]
                         val value = cells[2]

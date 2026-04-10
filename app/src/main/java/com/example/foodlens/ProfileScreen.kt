@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import android.util.Base64
 import android.graphics.BitmapFactory
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import com.example.foodlens.MainViewModel
 import com.example.foodlens.PremiumPurple
 import com.example.foodlens.PremiumTeal
@@ -104,8 +105,7 @@ fun ProfileScreen(viewModel: MainViewModel) {
                 Text("Intelligence", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Spacer(modifier = Modifier.height(16.dp))
                 ToggleRow("Ravana Voice Assistant", true)
-                ToggleRow("Smart Meal Recognition", true)
-                Spacer(modifier = Modifier.height(16.dp))
+                val syncStatus by viewModel.syncStatus.collectAsState()
                 Button(
                     onClick = { viewModel.syncCommunityKnowledge() },
                     modifier = Modifier.fillMaxWidth(),
@@ -113,6 +113,17 @@ fun ProfileScreen(viewModel: MainViewModel) {
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Sync with Global Lab", fontWeight = FontWeight.Bold)
+                }
+                
+                if (syncStatus.isNotBlank()) {
+                    Text(
+                        text = syncStatus,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (syncStatus.lowercase().contains("fail")) Color.Red.copy(alpha = 0.8f) else PremiumTeal,
+                        modifier = Modifier.padding(top = 8.dp).fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }

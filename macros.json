@@ -1,0 +1,30 @@
+{
+  "pesarattu": {
+    "Total Calories": "250 kcal",
+    "Protein": "10 g",
+    "Carbohydrates": "35 g",
+    "Fats": "8 g",
+    "Fiber": "5 g"
+  },
+  "upma": {
+    "Total Calories": "192 kcal",
+    "Protein": "4 g",
+    "Carbohydrates": "26 g",
+    "Fats": "8 g",
+    "Fiber": "2 g"
+  },
+  "medu vada": {
+    "Total Calories": "97 kcal",
+    "Protein": "3 g",
+    "Carbohydrates": "12 g",
+    "Fats": "4 g",
+    "Fiber": "2 g"
+  },
+  "idli": {
+    "Total Calories": "(2 pieces) 116 kcal",
+    "Protein": "4 g",
+    "Carbohydrates": "24 g",
+    "Fats": "0.4 g",
+    "Fiber": "1.5 g"
+  }
+}

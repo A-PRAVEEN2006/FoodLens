@@ -49,6 +49,9 @@ class MainViewModel : ViewModel() {
     private val _userName = MutableStateFlow("")
     val userName: StateFlow<String> = _userName.asStateFlow()
 
+    private val _syncStatus = MutableStateFlow("")
+    val syncStatus: StateFlow<String> = _syncStatus.asStateFlow()
+
     private val PREF_AVATAR = "user_avatar_base64"
     private val _userAvatarBase64 = MutableStateFlow("")
     val userAvatarBase64: StateFlow<String> = _userAvatarBase64.asStateFlow()
@@ -253,12 +256,12 @@ class MainViewModel : ViewModel() {
 
     fun syncCommunityKnowledge() {
         viewModelScope.launch {
-            // Placeholder URL - for actual deployment, host a JSON on Github or Firebase
-            val communityUrl = "https://raw.githubusercontent.com/A-PRAVEEN2006/FoodLens-Community/main/macros.json"
-            val success = kbManager?.syncWithCommunity(communityUrl) ?: false
-            if (success) {
-                // You could add a toast or state here to notify the user
-            }
+            _syncStatus.value = "Syncing with Global Lab..."
+            // Points to your actual repo and master branch
+            val communityUrl = "https://raw.githubusercontent.com/A-PRAVEEN2006/FoodLens/master/macros.json"
+            val result = kbManager?.syncWithCommunity(communityUrl) ?: (false to "Manager not initialized")
+            
+            _syncStatus.value = result.second
         }
     }
 
