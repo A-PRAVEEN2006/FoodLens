@@ -92,6 +92,7 @@ dependencies {
     // TensorFlow Lite
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
     implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
+    implementation("com.google.mediapipe:tasks-vision:0.10.0")
 
     // ZXing Barcode Engine
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

@@ -3,8 +3,7 @@ package com.example.foodlens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,8 +29,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.CombinedClickableNode
-import androidx.compose.foundation.combinedClickable
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -42,22 +39,45 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
     val today = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date())
     val todayItems = historyList.filter { it.dateString.contains(today) }
 
-    // Sum for Summary
+    // Aggregate daily stats with robust parsing
     var totalTodayCals = 0
     var totalTodayP = 0f
     var totalTodayC = 0f
     var totalTodayF = 0f
+    var totalTodayFiber = 0f
 
     todayItems.forEach { item ->
         val lines = item.nutritionText.split("\n")
-        val totalRow = lines.find { it.lowercase().contains("total") && it.contains("|") }
-        if (totalRow != null) {
-            val cells = totalRow.split("|").map { it.trim().removeSurrounding("**") }
-            if (cells.size >= 7) {
-                totalTodayCals += Regex("\\d+").find(cells[3])?.value?.toIntOrNull() ?: 0
-                totalTodayP += Regex("\\d+").find(cells[4])?.value?.toFloatOrNull() ?: 0f
-                totalTodayC += Regex("\\d+").find(cells[5])?.value?.toFloatOrNull() ?: 0f
-                totalTodayF += Regex("\\d+").find(cells[6])?.value?.toFloatOrNull() ?: 0f
+        val multMatch = Regex("selected (\\d+)x portion").find(item.nutritionText.lowercase())
+        val mult = multMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
+
+        var foundTotal = false
+        lines.forEach { line ->
+            if (line.lowercase().contains("total") && line.contains("|")) {
+                val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                if (cells.size >= 8) {
+                    totalTodayCals += ((Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f) * mult).toInt()
+                    totalTodayP += (Regex("\\d+").find(cells[4])?.value?.toFloatOrNull() ?: 0f) * mult
+                    totalTodayC += (Regex("\\d+").find(cells[5])?.value?.toFloatOrNull() ?: 0f) * mult
+                    totalTodayF += (Regex("\\d+").find(cells[6])?.value?.toFloatOrNull() ?: 0f) * mult
+                    totalTodayFiber += (Regex("\\d+").find(cells[7])?.value?.toFloatOrNull() ?: 0f) * mult
+                    foundTotal = true
+                }
+            }
+        }
+        
+        if (!foundTotal) {
+            lines.forEach { line ->
+                if (line.contains("|") && !line.lowercase().contains("nutrient") && !line.lowercase().contains("---") && !line.lowercase().contains("item")) {
+                    val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                    if (cells.size >= 8) {
+                        totalTodayCals += ((Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f) * mult).toInt()
+                        totalTodayP += (Regex("\\d+").find(cells[4])?.value?.toFloatOrNull() ?: 0f) * mult
+                        totalTodayC += (Regex("\\d+").find(cells[5])?.value?.toFloatOrNull() ?: 0f) * mult
+                        totalTodayF += (Regex("\\d+").find(cells[6])?.value?.toFloatOrNull() ?: 0f) * mult
+                        totalTodayFiber += (Regex("\\d+").find(cells[7])?.value?.toFloatOrNull() ?: 0f) * mult
+                    }
+                }
             }
         }
     }
@@ -86,45 +106,46 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFEDE7F6), Color.White, Color.White)))
             .padding(16.dp)
     ) {
         Text("ACTIVITY", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PremiumPurple, letterSpacing = 2.sp, modifier = Modifier.padding(bottom = 8.dp))
-        Text("Your Journey", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, modifier = Modifier.padding(bottom = 24.dp))
+        Text("Your Journey", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color.White, modifier = Modifier.padding(bottom = 24.dp))
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(bottom = 80.dp)
         ) {
-            // Summary Block
+            // Daily Summary Block
             item {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                GlassBox(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("TODAY'S TOTALS", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.Gray, letterSpacing = 1.sp)
+                            Text("TODAY'S TOTALS", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f), letterSpacing = 1.sp)
                             Text(today, fontSize = 12.sp, color = PremiumPurple, fontWeight = FontWeight.Bold)
                         }
                         Spacer(modifier = Modifier.height(20.dp))
                         
-                        DailySummaryRow("Calories", totalTodayCals, 2000, "kcal", PremiumPurple)
+                        DailySummaryRow("Calories", totalTodayCals, 2000, "kcal", Color.White)
                         Spacer(modifier = Modifier.height(12.dp))
                         DailySummaryRow("Protein", totalTodayP.toInt(), 60, "g", Color(0xFF00BFA5))
                         Spacer(modifier = Modifier.height(12.dp))
                         DailySummaryRow("Carbs", totalTodayC.toInt(), 250, "g", Color(0xFF66BB6A))
                         Spacer(modifier = Modifier.height(12.dp))
                         DailySummaryRow("Fats", totalTodayF.toInt(), 70, "g", Color(0xFFFFA726))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        DailySummaryRow("Fiber", totalTodayFiber.toInt(), 30, "g", Color(0xFFAB47BC))
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
-                Text("RECENT HISTORY", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.Gray, letterSpacing = 1.sp, modifier = Modifier.padding(bottom = 12.dp))
+                Text("RECENT HISTORY", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White.copy(alpha = 0.4f), letterSpacing = 1.sp, modifier = Modifier.padding(bottom = 12.dp))
             }
 
-            // List or Empty State
+            // List Implementation
             if (historyList.isEmpty()) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        Text("No food snapshots yet.", color = Color.Gray)
+                        Text("No food snapshots yet.", color = Color.White.copy(alpha = 0.5f))
                     }
                 }
             } else {
@@ -132,7 +153,7 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
                     val foodNameLine = item.nutritionText.split("\n").firstOrNull { it.lowercase().startsWith("food name:") }
                     val foodName = foodNameLine?.substringAfter(":")?.trim()?.removeSurrounding("**")?.removeSurrounding("*") ?: "Mixed Meal"
                     
-                    GlassCard(
+                    GlassBox(
                         modifier = Modifier.fillMaxWidth().combinedClickable(
                             onClick = { onHistoryClick(item) },
                             onLongClick = { itemToDelete.value = item }
@@ -141,32 +162,43 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = foodName, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFF1A237E))
-                                    Text(text = item.dateString, fontSize = 11.sp, color = Color.Gray)
+                                    Text(text = foodName, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White)
+                                    Text(text = item.dateString, fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
                                 }
-                                Box(modifier = Modifier.background(PremiumPurple.copy(alpha = 0.1f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                    Text(item.mode, color = PremiumPurple, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                                Box(modifier = Modifier.background(PremiumPurple.copy(alpha = 0.2f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                    Text(item.mode, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 9.sp)
                                 }
                             }
                             Spacer(modifier = Modifier.height(16.dp))
-                            // Snippet extraction logic (simplified)
-                            val tableLines = item.nutritionText.split("\n").map { it.trim() }.filter { it.startsWith("|") && !it.contains("---") }
-                            var cals = "0"; var p = "0g"
-                            if (tableLines.size >= 2) {
-                                tableLines.forEach { line ->
-                                    val cells = line.split("|").filter { it.isNotBlank() }.map { it.trim() }
-                                    if (cells.size >= 2) {
-                                        val name = cells[0].lowercase()
-                                        val amount = if (cells.size >= 3 && cells.size > 6) cells[2] else cells[1]
-                                        if (name.contains("total") && cells.size >= 6) { cals = Regex("\\d+").find(cells[2])?.value ?: cals; p = cells[3] }
-                                        else { if (name.contains("calories")) cals = Regex("\\d+").find(amount)?.value ?: cals; if (name == "protein") p = amount }
+                            
+                            // Robust Snippet Calculation
+                            val lines = item.nutritionText.split("\n")
+                            val multMatch = Regex("selected (\\d+)x portion").find(item.nutritionText.lowercase())
+                            val mult = multMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
+                            
+                            var snipCals = 0
+                            val totalRow = lines.find { it.lowercase().contains("total") && it.contains("|") }
+                            if (totalRow != null) {
+                                val cells = totalRow.split("|").map { it.trim().removeSurrounding("**") }
+                                if (cells.size >= 4) {
+                                    snipCals = ((Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f) * mult).toInt()
+                                }
+                            } else {
+                                // Fallback sum
+                                var sum = 0f
+                                lines.forEach { line ->
+                                    if (line.contains("|") && !line.lowercase().contains("nutrient") && !line.lowercase().contains("---") && !line.lowercase().contains("item")) {
+                                        val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                                        if (cells.size >= 4) {
+                                            sum += (Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f)
+                                        }
                                     }
                                 }
-                            } else { cals = Regex("calories:\\s*(\\d+)").find(item.nutritionText.lowercase())?.groupValues?.get(1) ?: "0" }
+                                snipCals = (sum * mult).toInt()
+                            }
                             
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                MacroSnippet("🔥", "$cals kcal")
-                                MacroSnippet("🥩", p)
+                                MacroSnippet("🔥", "$snipCals kcal")
                             }
                         }
                     }
@@ -180,8 +212,8 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
 fun DailySummaryRow(label: String, value: Int, goal: Int, unit: String, color: Color) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text("$value/$goal $unit", fontSize = 14.sp)
+            Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+            Text("$value/$goal $unit", fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
         }
         Spacer(modifier = Modifier.height(4.dp))
         LinearProgressIndicator(
@@ -199,21 +231,21 @@ fun HistoryDetailView(item: HistoryItem) {
 
     Column(modifier = Modifier
         .fillMaxWidth()
-        .background(Brush.verticalGradient(listOf(Color(0xFFEDE7F6), Color.White)))
+        .background(DeepIndigo)
         .padding(24.dp)
         .verticalScroll(rememberScrollState())
     ) {
         Text("DETAILED BREAKDOWN", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PremiumPurple, letterSpacing = 2.sp)
-        Text(item.dateString, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+        Text(item.dateString, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White)
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
+        GlassBox(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 // Table Header
-                Row(modifier = Modifier.fillMaxWidth().background(PremiumPurple.copy(alpha = 0.1f), RoundedCornerShape(12.dp)).padding(16.dp)) {
-                    Text("Nutrient", modifier = Modifier.weight(1.2f), fontWeight = FontWeight.Black, color = Color(0xFF1A237E), fontSize = 14.sp)
-                    Text("Amount", modifier = Modifier.weight(1f), fontWeight = FontWeight.Black, color = Color(0xFF1A237E), fontSize = 14.sp)
+                Row(modifier = Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp)).padding(16.dp)) {
+                    Text("Nutrient", modifier = Modifier.weight(1.2f), fontWeight = FontWeight.Black, color = Color.White, fontSize = 14.sp)
+                    Text("Amount", modifier = Modifier.weight(1f), fontWeight = FontWeight.Black, color = Color.White, fontSize = 14.sp)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -223,11 +255,11 @@ fun HistoryDetailView(item: HistoryItem) {
                     val cells = line.split("|").filter { it.isNotBlank() }.map { it.trim() }
                     if (cells.size >= 2) {
                         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(cells[0], modifier = Modifier.weight(1.2f), color = Color.DarkGray, fontWeight = FontWeight.Medium)
+                            Text(cells[0], modifier = Modifier.weight(1.2f), color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.Medium)
                             val amount = if (cells.size >= 3 && cells.size > 6) cells[2] else cells[1]
-                            Text(amount, modifier = Modifier.weight(1f), fontWeight = FontWeight.Black, color = PremiumPurple)
+                            Text(amount, modifier = Modifier.weight(1f), fontWeight = FontWeight.Black, color = Color.White)
                         }
-                        HorizontalDivider(color = Color(0xFFEEEEEE), modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.1f), modifier = Modifier.padding(horizontal = 16.dp))
                     }
                 }
             }
@@ -235,10 +267,9 @@ fun HistoryDetailView(item: HistoryItem) {
 
         Spacer(modifier = Modifier.height(32.dp))
         
-        // Mode Tag
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = PremiumPurple.copy(alpha = 0.1f),
+            color = Color.White.copy(alpha = 0.1f),
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
             Text(
@@ -246,7 +277,7 @@ fun HistoryDetailView(item: HistoryItem) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = PremiumPurple
+                color = Color.White
             )
         }
 
@@ -259,14 +290,6 @@ fun MacroSnippet(emoji: String, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(emoji, fontSize = 12.sp)
         Spacer(modifier = Modifier.width(2.dp))
-        Text(
-            text = text, 
-            fontSize = 11.sp, 
-            color = Color.Gray, 
-            maxLines = 1, 
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-        )
+        Text(text = text, fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
     }
 }
-
-// PremiumTeal is now defined in MainActivity.kt to avoid conflict
