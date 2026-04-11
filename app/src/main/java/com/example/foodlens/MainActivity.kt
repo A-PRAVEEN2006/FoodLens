@@ -50,7 +50,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Notifications
@@ -62,6 +62,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -84,9 +88,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun FoodLensAppShell(viewModel: MainViewModel) {
     var selectedTab by remember { mutableStateOf("home") }
+    var previousTab by remember { mutableStateOf("home") }
     var selectedHistoryItem by remember { mutableStateOf<HistoryItem?>(null) }
     val sheetState = rememberModalBottomSheetState()
 
+    val tabList = listOf("home", "history", "scan", "ravana", "profile")
+    
     Scaffold(
         containerColor = Color.Transparent,
         bottomBar = {
@@ -94,28 +101,52 @@ fun FoodLensAppShell(viewModel: MainViewModel) {
                 val items = listOf(
                     Triple("home", Icons.Default.Home, "Home"),
                     Triple("history", Icons.AutoMirrored.Filled.List, "Activity"),
-                    Triple("scan", Icons.Default.Add, "Scan"),
-                    Triple("ravana", Icons.Default.Info, "Ravana"),
+                    Triple("scan", Icons.Default.PhotoCamera, "Scan"),
+                    Triple("ravana", Icons.Default.AutoAwesome, "Ravana"),
                     Triple("profile", Icons.Default.Settings, "Profile")
                 )
                 
                 items.forEach { (tab, icon, label) ->
                     val isSelected = selectedTab == tab
+                    val animatedScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.2f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "scale"
+                    )
+                    val animatedColor by animateColorAsState(
+                        targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.4f),
+                        animationSpec = tween(300),
+                        label = "color"
+                    )
+                    val animatedBgAlpha by animateFloatAsState(
+                        targetValue = if (isSelected) 0.15f else 0f,
+                        animationSpec = tween(300),
+                        label = "bg"
+                    )
+
                     Column(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { selectedTab = tab }
-                            .background(if (isSelected) Color.White.copy(alpha = 0.1f) else Color.Transparent)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .clickable { 
+                                previousTab = selectedTab
+                                selectedTab = tab 
+                            }
+                            .background(Color.White.copy(alpha = animatedBgAlpha))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .graphicsLayer(scaleX = animatedScale, scaleY = animatedScale),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = if (isSelected) Color.White else Color.White.copy(alpha = 0.4f),
-                            modifier = Modifier.size(26.dp)
+                            tint = animatedColor,
+                            modifier = Modifier.size(24.dp)
                         )
-                        if (isSelected) {
+                        AnimatedVisibility(
+                            visible = isSelected,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
                             Text(
                                 text = label,
                                 fontSize = 10.sp,
@@ -130,15 +161,37 @@ fun FoodLensAppShell(viewModel: MainViewModel) {
         }
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            when (selectedTab) {
-                "home" -> {
-                    val historyList by viewModel.historyList.collectAsState()
-                    DashboardScreen(viewModel, historyList, onHistoryClick = { selectedHistoryItem = it })
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val currentIndex = tabList.indexOf(targetState)
+                    val prevIndex = tabList.indexOf(initialState)
+                    if (currentIndex > prevIndex) {
+                        (slideInHorizontally { it } + fadeIn()).togetherWith(slideOutHorizontally { -it } + fadeOut())
+                    } else {
+                        (slideInHorizontally { -it } + fadeIn()).togetherWith(slideOutHorizontally { it } + fadeOut())
+                    }.using(SizeTransform(clip = false))
+                },
+                label = "screen_transition"
+            ) { targetTab ->
+                when (targetTab) {
+                    "home" -> {
+                        val historyList by viewModel.historyList.collectAsState()
+                        DashboardScreen(
+                            viewModel = viewModel, 
+                            historyList = historyList, 
+                            onHistoryClick = { selectedHistoryItem = it },
+                            onScanClick = { 
+                                previousTab = selectedTab
+                                selectedTab = "scan" 
+                            }
+                        )
+                    }
+                    "scan" -> FoodLensScreen(viewModel)
+                    "ravana" -> RavanaChatScreen(viewModel)
+                    "history" -> ActivityScreen(viewModel, onHistoryClick = { selectedHistoryItem = it })
+                    "profile" -> ProfileScreen(viewModel)
                 }
-                "scan" -> FoodLensScreen(viewModel)
-                "ravana" -> RavanaChatScreen(viewModel)
-                "history" -> ActivityScreen(viewModel, onHistoryClick = { selectedHistoryItem = it })
-                "profile" -> ProfileScreen(viewModel)
             }
         }
     }
@@ -276,6 +329,7 @@ fun FoodLensScreen(viewModel: MainViewModel) {
     val selectedBitmap by viewModel.selectedImageBitmap.collectAsState()
     val nutritionState by viewModel.nutritionState.collectAsState()
     val isOfflineMode by viewModel.isOfflineMode.collectAsState()
+    val pendingCameraLaunch by viewModel.pendingCameraLaunch.collectAsState()
 
     // Gallery Launcher
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -299,6 +353,23 @@ fun FoodLensScreen(viewModel: MainViewModel) {
     ) { bitmap: Bitmap? ->
         bitmap?.let {
             viewModel.setImageBitmap(it)
+        }
+    }
+
+    // Barcode Launcher
+    val scanLauncher = rememberLauncherForActivityResult(
+        contract = com.journeyapps.barcodescanner.ScanContract()
+    ) { result ->
+        if (result.contents != null) {
+            viewModel.fetchBarcodeNutrition(result.contents)
+        }
+    }
+
+    // Auto-launch Camera if triggered from Dashboard
+    LaunchedEffect(pendingCameraLaunch) {
+        if (pendingCameraLaunch) {
+            cameraLauncher.launch()
+            viewModel.setPendingCameraLaunch(false)
         }
     }
 
@@ -359,7 +430,7 @@ fun FoodLensScreen(viewModel: MainViewModel) {
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
             ) {
-                Text("Camera", fontSize = 14.sp)
+                Text("Camera", fontSize = 12.sp)
             }
             OutlinedButton(
                 onClick = { galleryLauncher.launch("image/*") },
@@ -368,14 +439,23 @@ fun FoodLensScreen(viewModel: MainViewModel) {
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
             ) {
-                Text("Gallery", fontSize = 14.sp)
+                Text("Gallery", fontSize = 12.sp)
+            }
+            OutlinedButton(
+                onClick = { scanLauncher.launch(com.journeyapps.barcodescanner.ScanOptions()) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+            ) {
+                Text("Barcode", fontSize = 12.sp)
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Row(
-            modifier = Modifier.padding(bottom = 12.dp),
+            modifier = Modifier.padding(bottom = 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(text = "Online", fontSize = 12.sp, color = if (!isOfflineMode) PremiumTeal else Color.Gray)
@@ -387,6 +467,13 @@ fun FoodLensScreen(viewModel: MainViewModel) {
             )
             Text(text = "Offline", fontSize = 12.sp, color = if (isOfflineMode) PremiumTeal else Color.Gray)
         }
+        
+        Text(
+            text = "Offline Mode is Locked - Arriving in future update", 
+            fontSize = 9.sp, 
+            color = Color.White.copy(alpha = 0.5f),
+            modifier = Modifier.padding(bottom = 16.dp)
+        )
 
         if (selectedBitmap != null && nutritionState !is NutritionState.Loading) {
             Button(

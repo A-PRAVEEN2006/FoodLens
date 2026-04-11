@@ -22,12 +22,12 @@ class OfflineClassifier(private val context: Context) {
 
     // Hardcoded Fallback Database
     private val fallbackNutritionDatabase = mapOf(
-        "idli" to mapOf("Total Calories" to "(2 pieces) 116 kcal", "Protein" to "4 g", "Carbohydrates" to "24 g", "Fats" to "0.4 g", "Fiber" to "1.5 g", "Sugars" to "0 g", "Sodium" to "70 mg"),
-        "dosa" to mapOf("Total Calories" to "(1 plain) 133 kcal", "Protein" to "3 g", "Carbohydrates" to "29 g", "Fats" to "0.5 g", "Fiber" to "1 g", "Sugars" to "0 g", "Sodium" to "94 mg"),
-        "biryani" to mapOf("Total Calories" to "(1 cup) 350 kcal", "Protein" to "12 g", "Carbohydrates" to "45 g", "Fats" to "12 g", "Fiber" to "2 g", "Sugars" to "1 g", "Sodium" to "800 mg"),
-        "vada" to mapOf("Total Calories" to "(1 piece) 97 kcal", "Protein" to "3 g", "Carbohydrates" to "12 g", "Fats" to "4.5 g", "Fiber" to "2 g", "Sugars" to "0 g", "Sodium" to "120 mg"),
-        "pongal" to mapOf("Total Calories" to "(1 cup) 212 kcal", "Protein" to "6 g", "Carbohydrates" to "31 g", "Fats" to "11 g", "Fiber" to "4 g", "Sugars" to "0.5 g", "Sodium" to "450 mg"),
-        "sambar" to mapOf("Total Calories" to "(1 bowl) 130 kcal", "Protein" to "5 g", "Carbohydrates" to "18 g", "Fats" to "4 g", "Fiber" to "5 g", "Sugars" to "4 g", "Sodium" to "550 mg")
+        "idli" to mapOf("Total Calories" to "116 kcal", "Protein" to "4 g", "Carbohydrates" to "24 g", "Fats" to "0.4 g", "Fiber" to "1.5 g", "Sugars" to "0 g", "Sodium" to "70 mg"),
+        "dosa" to mapOf("Total Calories" to "133 kcal", "Protein" to "3 g", "Carbohydrates" to "29 g", "Fats" to "0.5 g", "Fiber" to "1 g", "Sugars" to "0 g", "Sodium" to "94 mg"),
+        "biryani" to mapOf("Total Calories" to "350 kcal", "Protein" to "12 g", "Carbohydrates" to "45 g", "Fats" to "12 g", "Fiber" to "2 g", "Sugars" to "1 g", "Sodium" to "800 mg"),
+        "vada" to mapOf("Total Calories" to "97 kcal", "Protein" to "3 g", "Carbohydrates" to "12 g", "Fats" to "4 g", "Fiber" to "2 g", "Sugars" to "1 g", "Sodium" to "180 mg"),
+        "pongal" to mapOf("Total Calories" to "212 kcal", "Protein" to "5 g", "Carbohydrates" to "32 g", "Fats" to "7 g", "Fiber" to "3 g", "Sugars" to "0 g", "Sodium" to "450 mg"),
+        "sambar" to mapOf("Total Calories" to "150 kcal", "Protein" to "6 g", "Carbohydrates" to "18 g", "Fats" to "4 g", "Fiber" to "5 g", "Sugars" to "2 g", "Sodium" to "600 mg")
     )
 
     fun initialize() {

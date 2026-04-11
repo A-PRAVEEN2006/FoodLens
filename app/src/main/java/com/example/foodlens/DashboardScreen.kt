@@ -37,12 +37,15 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+import androidx.compose.material.icons.filled.PhotoCamera
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     viewModel: MainViewModel, 
     historyList: List<HistoryItem>,
-    onHistoryClick: (HistoryItem) -> Unit
+    onHistoryClick: (HistoryItem) -> Unit,
+    onScanClick: () -> Unit
 ) {
     val userName by viewModel.userName.collectAsState()
     val avatarBase64 by viewModel.userAvatarBase64.collectAsState()
@@ -128,67 +131,12 @@ fun DashboardScreen(
 
     val displayName = if (userName.isNotBlank()) userName else "User"
     val avatarChar = displayName.take(1).uppercase()
-    // Use Calendar to get the start of today (System Time) for robust filtering
-    val todayStart = remember {
-        java.util.Calendar.getInstance().apply {
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
-    
-    // Analytics with Robust Parsing Logic
-    var todayCals = 0f
-    var todayProtein = 0f
-    var todayCarbs = 0f
-    var todayFats = 0f
-    var todayFiber = 0f
- 
-    val todayItems = historyList.filter { it.timestamp >= todayStart }
-    todayItems.forEach { item ->
-        val lines = item.nutritionText.split("\n")
-        val multMatch = Regex("selected (\\d+)x portion").find(item.nutritionText.lowercase())
-        val mult = multMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
-
-        // Robust Universal Parser for Online (Wide) and Offline (Vertical) formats
-        lines.forEach { line ->
-            if (line.contains("|") && !line.lowercase().contains("---") && !line.lowercase().contains("nutrient")) {
-                 val cells = line.split("|").map { it.trim().removeSurrounding("**") }
-                 val lineLower = line.lowercase()
-                 
-                 fun extract(idx: Int) = Regex("([\\d.]+)").find(cells.getOrNull(idx) ?: "")?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-
-                 // --- Strategy A: The "Total" Row (Online AI - Wide Table) ---
-                 if (lineLower.contains("total") && cells.size >= 7) {
-                     // Check indices: Item(1), Qty(2), Cals(3), P(4), C(5), F(6), Fiber(7)
-                     // If cells[0] is empty (start pipe), offset indices by 1
-                     val offset = if (cells[0].isEmpty()) 1 else 0
-                     todayCals += extract(2 + offset) * mult
-                     todayProtein += extract(3 + offset) * mult
-                     todayCarbs += extract(4 + offset) * mult
-                     todayFats += extract(5 + offset) * mult
-                     todayFiber += extract(6 + offset) * mult
-                 } 
-                 // --- Strategy B: Keyword-Value Pairs (Offline Mode - Vertical List) ---
-                 else if (cells.size >= 2) {
-                     cells.forEachIndexed { index, cell ->
-                         val cellLower = cell.lowercase()
-                         val value = extract(index + 1)
-                         if (value > 0) {
-                             when {
-                                 cellLower.contains("calories") || cellLower.contains("kcal") -> todayCals += value * mult
-                                 cellLower == "protein" -> todayProtein += value * mult
-                                 cellLower.contains("carb") -> todayCarbs += value * mult
-                                 cellLower == "fats" || cellLower == "fat" -> todayFats += value * mult
-                                 cellLower == "fiber" -> todayFiber += value * mult
-                             }
-                         }
-                     }
-                 }
-            }
-        }
-    }
+    val todayStats by viewModel.todayStats.collectAsState()
+    val todayCals = todayStats.calories
+    val todayProtein = todayStats.protein
+    val todayCarbs = todayStats.carbs
+    val todayFats = todayStats.fats
+    val todayFiber = todayStats.fiber
 
     val dailyCalorieGoal = 2000f
     val calsProgress = (todayCals / dailyCalorieGoal).coerceIn(0f, 1f)
@@ -267,13 +215,16 @@ fun DashboardScreen(
         }
 
         ExtendedFloatingActionButton(
-            onClick = { scanLauncher.launch(com.journeyapps.barcodescanner.ScanOptions()) },
+            onClick = { 
+                viewModel.setPendingCameraLaunch(true)
+                onScanClick() 
+            },
             modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
             containerColor = PremiumPurple,
             contentColor = Color.White,
             shape = RoundedCornerShape(20.dp)
         ) {
-            Icon(Icons.Default.Search, null)
+            Icon(Icons.Default.PhotoCamera, null)
             Spacer(modifier = Modifier.width(8.dp))
             Text("SCAN NOW", fontWeight = FontWeight.Black)
         }

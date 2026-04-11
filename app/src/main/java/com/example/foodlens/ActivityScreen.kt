@@ -44,10 +44,12 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
             set(java.util.Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
-    val todayItems = historyList.filter { it.timestamp >= todayStart }
     val todayStr = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date())
+    val todayItems = historyList.filter { 
+        it.timestamp >= todayStart || (it.timestamp == 0L && it.dateString.contains(todayStr))
+    }
 
-    // Aggregate daily stats with robust parsing
+    // Aggregate daily stats with bulletproof parsing
     var totalTodayCals = 0
     var totalTodayP = 0f
     var totalTodayC = 0f
@@ -56,42 +58,52 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
 
     todayItems.forEach { item ->
         val lines = item.nutritionText.split("\n")
-        val multMatch = Regex("selected (\\d+)x portion").find(item.nutritionText.lowercase())
+        val multMatch = Regex("(\\d+)x").find(item.nutritionText.lowercase())
         val mult = multMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
 
-        // Robust Universal Parser for Online (Wide) and Offline (Vertical) formats
-        lines.forEach { line ->
-            if (line.contains("|") && !line.lowercase().contains("---") && !line.lowercase().contains("nutrient")) {
-                 val cells = line.split("|").map { it.trim().removeSurrounding("**") }
-                 val lineLower = line.lowercase()
-                 
-                 fun extract(idx: Int) = Regex("([\\d.]+)").find(cells.getOrNull(idx) ?: "")?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+        var foundTotalRow = false
+        fun extractNum(s: String?): Float {
+            if (s == null) return 0f
+            return Regex("([\\d.]+)").find(s)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+        }
 
-                 // --- Strategy A: The "Total" Row (Online AI - Wide Table) ---
-                 if (lineLower.contains("total") && cells.size >= 7) {
-                     val offset = if (cells[0].isEmpty()) 1 else 0
-                     totalTodayCals += (extract(2 + offset) * mult).toInt()
-                     totalTodayP += extract(3 + offset) * mult
-                     totalTodayC += extract(4 + offset) * mult
-                     totalTodayF += extract(5 + offset) * mult
-                     totalTodayFiber += extract(6 + offset) * mult
-                 } 
-                 // --- Strategy B: Keyword-Value Pairs (Offline Mode - Vertical List) ---
-                 else if (cells.size >= 2) {
-                     cells.forEachIndexed { index, cell ->
-                         val cellLower = cell.lowercase()
-                         val value = extract(index + 1)
-                         if (value > 0) {
-                             when {
-                                 cellLower.contains("calories") || cellLower.contains("kcal") -> totalTodayCals += (value * mult).toInt()
-                                 cellLower == "protein" -> totalTodayP += value * mult
-                                 cellLower.contains("carb") -> totalTodayC += value * mult
-                                 cellLower == "fats" || cellLower == "fat" -> totalTodayF += value * mult
-                                 cellLower == "fiber" -> totalTodayFiber += value * mult
-                             }
-                         }
-                     }
-                 }
+        // --- Strategy A: Wide Table Total Row (Online AI) ---
+        lines.forEach { line ->
+            if (line.lowercase().contains("total") && line.contains("|")) {
+                val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                if (cells.size >= 7) {
+                    val offset = if (cells[0].isEmpty()) 1 else 0
+                    totalTodayCals += (extractNum(cells.getOrNull(2 + offset)) * mult).toInt()
+                    totalTodayP += extractNum(cells.getOrNull(3 + offset)) * mult
+                    totalTodayC += extractNum(cells.getOrNull(4 + offset)) * mult
+                    totalTodayF += extractNum(cells.getOrNull(5 + offset)) * mult
+                    totalTodayFiber += extractNum(cells.getOrNull(6 + offset)) * mult
+                    foundTotalRow = true
+                }
+            }
+        }
+        
+        // --- Strategy B: Vertical Keyword Scanning (Offline List) ---
+        if (!foundTotalRow) {
+            lines.forEach { line ->
+                val l = line.lowercase()
+                if (l.contains("|") && !l.contains("---") && !l.contains("nutrient")) {
+                    val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                    cells.forEachIndexed { idx, cell ->
+                        val cellLower = cell.lowercase()
+                        val valueCell = cells.getOrNull(idx + 1) ?: ""
+                        val value = extractNum(valueCell)
+                        if (value > 0) {
+                            when {
+                                cellLower.contains("calorie") || cellLower.contains("kcal") -> totalTodayCals += (value * mult).toInt()
+                                cellLower == "protein" -> totalTodayP += value * mult
+                                cellLower.contains("carb") -> totalTodayC += value * mult
+                                cellLower == "fats" || cellLower == "fat" -> totalTodayF += value * mult
+                                cellLower == "fiber" -> totalTodayFiber += value * mult
+                            }
+                        }
+                    }
+                }
             }
         }
     }
