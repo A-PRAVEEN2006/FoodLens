@@ -15,6 +15,7 @@ import androidx.activity.result.launch
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +26,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -64,6 +66,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 
@@ -90,11 +93,14 @@ fun FoodLensAppShell(viewModel: MainViewModel) {
     var selectedTab by remember { mutableStateOf("home") }
     var previousTab by remember { mutableStateOf("home") }
     var selectedHistoryItem by remember { mutableStateOf<HistoryItem?>(null) }
+    var showExitDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
+    val context = LocalContext.current
 
     val tabList = listOf("home", "history", "scan", "ravana", "profile")
     
     Scaffold(
+        modifier = Modifier.blur(if (showExitDialog) 12.dp else 0.dp),
         containerColor = Color.Transparent,
         bottomBar = {
             NeumorphicNavShell {
@@ -199,6 +205,96 @@ fun FoodLensAppShell(viewModel: MainViewModel) {
     if (selectedHistoryItem != null) {
         ModalBottomSheet(onDismissRequest = { selectedHistoryItem = null }, sheetState = sheetState) {
             HistoryDetailView(selectedHistoryItem!!)
+        }
+    }
+
+    if (showExitDialog) {
+        ExitConfirmDialog(
+            onConfirm = { (context as? ComponentActivity)?.finish() },
+            onDismiss = { showExitDialog = false }
+        )
+    }
+
+    BackHandler(enabled = true) {
+        if (selectedTab != "home") {
+            selectedTab = "home"
+        } else {
+            showExitDialog = true
+        }
+    }
+}
+
+@Composable
+fun ExitConfirmDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        GlassBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            cornerRadius = 24
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(PremiumPurple.copy(alpha = 0.2f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings, // Using Settings as a placeholder for power/exit if needed, or just stay minimal
+                        contentDescription = null,
+                        tint = PremiumPurple,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                
+                Spacer(modifier = Modifier.height(16.dp))
+                
+                Text(
+                    text = "Exit FoodLens?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White
+                )
+                
+                Spacer(modifier = Modifier.height(8.dp))
+                
+                Text(
+                    text = "Are you sure you want to close the app? Your fitness progress is being tracked.",
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.7f)
+                )
+                
+                Spacer(modifier = Modifier.height(24.dp))
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+                    ) {
+                        Text("Cancel", fontWeight = FontWeight.Bold)
+                    }
+                    
+                    Button(
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PremiumPurple)
+                    ) {
+                        Text("Exit", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
     }
 }
@@ -441,14 +537,25 @@ fun FoodLensScreen(viewModel: MainViewModel) {
             ) {
                 Text("Gallery", fontSize = 12.sp)
             }
-            OutlinedButton(
-                onClick = { scanLauncher.launch(com.journeyapps.barcodescanner.ScanOptions()) },
+            Column(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("Barcode", fontSize = 12.sp)
+                OutlinedButton(
+                    onClick = { scanLauncher.launch(com.journeyapps.barcodescanner.ScanOptions()) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+                ) {
+                    Text("Barcode", fontSize = 12.sp)
+                }
+                Text(
+                    text = "for packed food",
+                    fontSize = 8.sp,
+                    color = Color.White.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
         }
 
@@ -458,14 +565,15 @@ fun FoodLensScreen(viewModel: MainViewModel) {
             modifier = Modifier.padding(bottom = 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "Online", fontSize = 12.sp, color = if (!isOfflineMode) PremiumTeal else Color.Gray)
+            Text(text = "Online", fontSize = 12.sp, color = PremiumTeal)
             Switch(
-                checked = isOfflineMode,
-                onCheckedChange = { viewModel.toggleOfflineMode(it) },
+                checked = false,
+                onCheckedChange = { },
+                enabled = false,
                 modifier = Modifier.padding(horizontal = 12.dp).scale(0.8f),
                 colors = SwitchDefaults.colors(checkedTrackColor = PremiumPurple)
             )
-            Text(text = "Offline", fontSize = 12.sp, color = if (isOfflineMode) PremiumTeal else Color.Gray)
+            Text(text = "Offline", fontSize = 12.sp, color = Color.Gray)
         }
         
         Text(
@@ -490,7 +598,7 @@ fun FoodLensScreen(viewModel: MainViewModel) {
 
         if (nutritionState !is NutritionState.Idle) {
             GlassBox(modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier.padding(20.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
                     when (nutritionState) {
                         is NutritionState.Loading -> {
                             CircularProgressIndicator(color = PremiumTeal, modifier = Modifier.align(Alignment.Center))
@@ -515,7 +623,8 @@ fun FoodLensScreen(viewModel: MainViewModel) {
 fun NutritionResultComponent(result: String, viewModel: MainViewModel) {
     var portionMultiplier by remember { mutableIntStateOf(1) }
     val rawLines = result.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-    val foodName = rawLines.firstOrNull { it.lowercase().startsWith("food name:") }?.substringAfter(":")?.trim()?.removeSurrounding("**") ?: "Mixed Meal"
+    val nameMatch = Regex("(?i)(?:\\d*\\.?\\s*)?(?:food name|class)[:\\s]+\\**([A-Za-z0-9 ]+)\\**").find(result)
+    val foodName = nameMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: "Mixed Meal"
     
     // Simple table parsing
     var todayCals = 0
@@ -548,7 +657,26 @@ fun NutritionResultComponent(result: String, viewModel: MainViewModel) {
     val dFiber = formatMacro(fiber, portionMultiplier)
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(foodName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(foodName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
+            if (result.contains("(Knowledge Overdrive")) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(PremiumPurple.copy(alpha = 0.2f))
+                        .border(1.dp, PremiumTeal.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp), ambientColor = PremiumTeal, spotColor = PremiumTeal)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.AutoAwesome, null, tint = PremiumTeal, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("OVERDRIVE", fontSize = 9.sp, fontWeight = FontWeight.Black, color = PremiumTeal, letterSpacing = 1.sp)
+                    }
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(16.dp))
         
         Row(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {

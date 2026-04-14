@@ -9,6 +9,7 @@ import org.tensorflow.lite.support.image.ImageProcessor
 import org.tensorflow.lite.support.image.TensorImage
 import org.tensorflow.lite.support.image.ops.ResizeOp
 import org.tensorflow.lite.support.image.ops.ResizeWithCropOrPadOp
+import java.io.File
 import java.nio.MappedByteBuffer
 
 class OfflineClassifier(private val context: Context) {
@@ -30,29 +31,38 @@ class OfflineClassifier(private val context: Context) {
         "sambar" to mapOf("Total Calories" to "150 kcal", "Protein" to "6 g", "Carbohydrates" to "18 g", "Fats" to "4 g", "Fiber" to "5 g", "Sugars" to "2 g", "Sodium" to "600 mg")
     )
 
+    private var biasMap = mutableMapOf<String, Float>()
+
     fun initialize() {
         try {
             val modelBuffer: MappedByteBuffer = FileUtil.loadMappedFile(context, "model.tflite")
+            
             val options = Interpreter.Options()
             interpreter = Interpreter(modelBuffer, options)
             labels = FileUtil.loadLabels(context, "labels.txt")
+
+            // Load Local Personalization Biases (Orbit 2)
+            val deltaFile = File(context.filesDir, "Local_Weight_Delta.bin")
+            if (deltaFile.exists()) {
+                val jsonStr: String = deltaFile.readText()
+                val type: java.lang.reflect.Type = object : com.google.gson.reflect.TypeToken<Map<String, Float>>() {}.type
+                biasMap = com.google.gson.Gson().fromJson(jsonStr, type)
+            }
         } catch (e: Exception) {
             e.printStackTrace()
-            // Assets missing: model.tflite or labels.txt
         }
     }
 
     fun infer(bitmap: Bitmap): String {
-        val tflite = interpreter ?: return "Offline Engine Not Ready.\nPlease ensure 'model.tflite' and 'labels.txt' are in assets."
+        val tflite = interpreter ?: return "Offline Engine Not Ready."
         if (labels.isEmpty()) return "Labels not loaded."
 
         try {
-            // Robust Preprocessing: Center Crop then Resize to avoid distortion
             val shortestSide = Math.min(bitmap.width, bitmap.height)
             val imageProcessor = ImageProcessor.Builder()
-                .add(ResizeWithCropOrPadOp(shortestSide, shortestSide)) // Create a square
+                .add(ResizeWithCropOrPadOp(shortestSide, shortestSide))
                 .add(ResizeOp(modelInputSize, modelInputSize, ResizeOp.ResizeMethod.BILINEAR))
-                .add(NormalizeOp(127.5f, 127.5f)) // Teachable Machine standard [-1, 1]
+                .add(NormalizeOp(127.5f, 127.5f))
                 .build()
 
             var tensorImage = TensorImage(org.tensorflow.lite.DataType.FLOAT32)
@@ -68,42 +78,55 @@ class OfflineClassifier(private val context: Context) {
             val floats = probabilityBuffer.floatArray
             var maxIdx = -1
             var maxProb = 0f
+            
             for (i in floats.indices) {
-                if (floats[i] > maxProb) {
-                    maxProb = floats[i]
+                val label = labels[i].lowercase().trim()
+                // Apply "Knowledge Overdrive" bias from personalization
+                val bias = biasMap[label] ?: 1.0f
+                val biasedProb = floats[i] * bias
+
+                if (biasedProb > maxProb) {
+                    maxProb = biasedProb
                     maxIdx = i
                 }
             }
 
-            if (maxIdx != -1 && maxProb > 0.4f) {
+            if (maxIdx != -1 && maxProb > 0.3f) {
                 val className = labels[maxIdx]
                 val key = className.lowercase().trim()
-                val confidence = (maxProb * 100).toInt()
+                val confidence = (maxProb * 100).toInt().coerceAtMost(100)
 
-                // Check Dynamic Knowledge Base first, then fallback
                 val kb = kbManager.getAllKnowledge()
                 val db = kb[key] ?: fallbackNutritionDatabase[key]
 
-                return if (db != null) {
-                    val sb = StringBuilder()
-                    sb.append("Class: $className\n")
-                    sb.append("| Nutrient | Amount |\n")
-                    sb.append("| --- | --- |\n")
-                    db.forEach { (nutrient, amount) ->
-                        sb.append("| $nutrient | $amount |\n")
-                    }
-                    sb.append("\n(Offline Confidence: $confidence%)")
-                    sb.toString()
-                } else {
-                    "Class: $className\n\nIdentified offline, but no nutritional data for this specific item yet.\n(Offline Confidence: $confidence%)"
+                val sb = StringBuilder()
+                sb.append("Food Name: **$className**\n")
+                sb.append("Tags: Offline\n")
+                sb.append("Score: ${confidence / 10}/10\n")
+                sb.append("Confidence Score (S): $maxProb\n\n")
+                sb.append("| Item | Amount | Calories | Protein | Carbs | Fats | Fiber |\n")
+                sb.append("|---|---|---|---|---|---|---|\n")
+                
+                val cal = db?.get("Total Calories")?.replace("kcal", "")?.trim() ?: "0"
+                val pro = db?.get("Protein") ?: "0g"
+                val carb = db?.get("Carbohydrates") ?: "0g"
+                val fat = db?.get("Fats") ?: "0g"
+                val fib = db?.get("Fiber") ?: "0g"
+
+                sb.append("| Main Dish | 1 serving | $cal | $pro | $carb | $fat | $fib |\n")
+                sb.append("| **Total** | | **$cal** | **$pro** | **$carb** | **$fat** | **$fib** |\n")
+                
+                if (db == null) {
+                    sb.append("\nNote: Nutrition facts missing from local offline database.")
                 }
+                sb.append("\n(Knowledge Overdrive: $confidence%)")
+                return sb.toString()
             } else {
-                val prob = (maxProb * 100).toInt()
-                return "Class: Unknown\n\nLow confidence ($prob%). Please try a clearer photo or use Online Mode."
+                return "Class: Unknown\n\nPlease try a clearer photo or use Online Mode."
             }
         } catch (e: Exception) {
             e.printStackTrace()
-            return "Offline Inference Error: ${e.message}"
+            return "Offline Error: ${e.message}"
         }
     }
 

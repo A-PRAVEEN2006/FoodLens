@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
+    implementation(libs.androidx.material.icons.extended)
 
     // ViewModel Compose
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")
@@ -93,6 +94,12 @@ dependencies {
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
     implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
     implementation("com.google.mediapipe:tasks-vision:0.10.0")
+
+    // WorkManager
+    implementation(libs.androidx.work.runtime.ktx)
+    
+    // Crypto Security
+    implementation(libs.androidx.security.crypto)
 
     // ZXing Barcode Engine
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

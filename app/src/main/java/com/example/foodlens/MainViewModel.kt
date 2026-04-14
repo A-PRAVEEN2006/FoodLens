@@ -11,6 +11,7 @@ import com.example.foodlens.api.ImageUrl
 import com.example.foodlens.api.Message
 import com.example.foodlens.api.NvidiaChatRequest
 import com.example.foodlens.api.RetrofitClient
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,14 @@ import java.util.Date
 import java.util.Locale
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+
+data class DailyStats(
+    val calories: Float = 0f,
+    val protein: Float = 0f,
+    val carbs: Float = 0f,
+    val fats: Float = 0f,
+    val fiber: Float = 0f
+)
 
 sealed class NutritionState {
     object Idle : NutritionState()
@@ -46,11 +55,30 @@ class MainViewModel : ViewModel() {
     private val _historyList = MutableStateFlow<List<HistoryItem>>(emptyList())
     val historyList: StateFlow<List<HistoryItem>> = _historyList.asStateFlow()
 
+    private val _todayStats = MutableStateFlow(DailyStats())
+    val todayStats: StateFlow<DailyStats> = _todayStats.asStateFlow()
+
     private val _userName = MutableStateFlow("")
     val userName: StateFlow<String> = _userName.asStateFlow()
 
     private val _syncStatus = MutableStateFlow("")
     val syncStatus: StateFlow<String> = _syncStatus.asStateFlow()
+
+    private val _pendingCameraLaunch = MutableStateFlow(false)
+    val pendingCameraLaunch: StateFlow<Boolean> = _pendingCameraLaunch.asStateFlow()
+
+    private val _learningProgress = MutableStateFlow(0)
+    val learningProgress: StateFlow<Int> = _learningProgress.asStateFlow()
+
+    private val _isPersonalized = MutableStateFlow(false)
+    val isPersonalized: StateFlow<Boolean> = _isPersonalized.asStateFlow()
+
+    private val _isLearningActive = MutableStateFlow(false)
+    val isLearningActive: StateFlow<Boolean> = _isLearningActive.asStateFlow()
+
+    fun setPendingCameraLaunch(pending: Boolean) {
+        _pendingCameraLaunch.value = pending
+    }
 
     private val PREF_AVATAR = "user_avatar_base64"
     private val _userAvatarBase64 = MutableStateFlow("")
@@ -81,28 +109,114 @@ class MainViewModel : ViewModel() {
 
     var sharedPrefs: android.content.SharedPreferences? = null
     var kbManager: KnowledgeBaseManager? = null
+    private var trainingCacheManager: TrainingCacheManager? = null
 
     fun initialize(context: Context) {
-        sharedPrefs = context.getSharedPreferences("FoodLensSettings", Context.MODE_PRIVATE)
-        _userName.value = sharedPrefs?.getString("user_name", "") ?: ""
-        _userAvatarBase64.value = sharedPrefs?.getString(PREF_AVATAR, "") ?: ""
-        _weightKg.value = sharedPrefs?.getFloat(PREF_WEIGHT, 70f) ?: 70f
-        _heightCm.value = sharedPrefs?.getFloat(PREF_HEIGHT, 170f) ?: 170f
+        viewModelScope.launch(Dispatchers.IO) {
+            sharedPrefs = context.getSharedPreferences("FoodLensSettings", Context.MODE_PRIVATE)
+            val name = sharedPrefs?.getString("user_name", "") ?: ""
+            val avatar = sharedPrefs?.getString(PREF_AVATAR, "") ?: ""
+            val weight = sharedPrefs?.getFloat(PREF_WEIGHT, 70f) ?: 70f
+            val height = sharedPrefs?.getFloat(PREF_HEIGHT, 170f) ?: 170f
 
-        if (kbManager == null) {
-            kbManager = KnowledgeBaseManager(context)
-        }
-        
-        if (offlineClassifier == null) {
-            offlineClassifier = OfflineClassifier(context)
-            offlineClassifier?.initialize()
-        }
-        if (historyManager == null) {
-            historyManager = HistoryManager(context)
-            _historyList.value = historyManager?.loadHistory() ?: emptyList()
-        }
+            withContext(Dispatchers.Main) {
+                _userName.value = name
+                _userAvatarBase64.value = avatar
+                _weightKg.value = weight
+                _heightCm.value = height
+            }
 
-        loadAllChatHistories()
+            if (kbManager == null) {
+                kbManager = KnowledgeBaseManager(context)
+            }
+            
+            if (offlineClassifier == null) {
+                offlineClassifier = OfflineClassifier(context)
+                offlineClassifier?.initialize()
+            }
+            if (trainingCacheManager == null) {
+                trainingCacheManager = TrainingCacheManager(context)
+            }
+            if (historyManager == null) {
+                historyManager = HistoryManager(context)
+                val history = historyManager?.loadHistory() ?: emptyList()
+                withContext(Dispatchers.Main) {
+                    _historyList.value = history
+                    updateDailyStats(history)
+                }
+            }
+
+            loadAllChatHistories()
+
+            refreshLearningStatus(context)
+
+            // Schedule Hybrid Sync Workers (Orbit 2)
+            ModelPersonalizationWorker.schedule(context)
+        }
+    }
+
+    private fun updateDailyStats(history: List<HistoryItem>) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val todayStart = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val todayStr = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault()).format(java.util.Date())
+
+            val todayItems = history.filter { 
+                it.timestamp >= todayStart || (it.timestamp == 0L && it.dateString.startsWith(todayStr))
+            }
+
+            var cals = 0f; var prot = 0f; var carbs = 0f; var fats = 0f; var fiber = 0f
+            
+            todayItems.forEach { item ->
+                val lines = item.nutritionText.split("\n")
+                val multMatch = Regex("(\\d+)x").find(item.nutritionText.lowercase())
+                val mult = multMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
+                
+                var foundTotal = false
+                fun extractNum(s: String?) = Regex("([\\d.]+)").find(s ?: "")?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+
+                lines.forEach { line ->
+                    if (line.lowercase().contains("total") && line.contains("|")) {
+                        val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                        if (cells.size >= 7) {
+                            val offset = if (cells[0].isEmpty()) 1 else 0
+                            cals += extractNum(cells.getOrNull(2 + offset)) * mult
+                            prot += extractNum(cells.getOrNull(3 + offset)) * mult
+                            carbs += extractNum(cells.getOrNull(4 + offset)) * mult
+                            fats += extractNum(cells.getOrNull(5 + offset)) * mult
+                            fiber += extractNum(cells.getOrNull(6 + offset)) * mult
+                            foundTotal = true
+                        }
+                    }
+                }
+                if (!foundTotal) {
+                    lines.forEach { line ->
+                        val l = line.lowercase()
+                        if (l.contains("|") && !l.contains("---") && !l.contains("nutrient")) {
+                            val cells = line.split("|").map { it.trim().removeSurrounding("**") }
+                            cells.forEachIndexed { idx, cell ->
+                                val cellLower = cell.lowercase()
+                                val value = extractNum(cells.getOrNull(idx + 1))
+                                if (value > 0) {
+                                    when {
+                                        cellLower.contains("calorie") || cellLower.contains("kcal") -> cals += value * mult
+                                        cellLower == "protein" -> prot += value * mult
+                                        cellLower.contains("carb") -> carbs += value * mult
+                                        cellLower == "fats" || cellLower == "fat" -> fats += value * mult
+                                        cellLower == "fiber" -> fiber += value * mult
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _todayStats.value = DailyStats(cals, prot, carbs, fats, fiber)
+        }
     }
 
     private fun loadAllChatHistories() {
@@ -206,7 +320,6 @@ class MainViewModel : ViewModel() {
     }
 
     fun saveMultipliedResult(rawMarkdown: String, multiplier: Int) {
-        // Simple logic to add a "Final Selection" line or just save the raw text with a notes suffix
         val dateString = SimpleDateFormat("MMM dd, yyyy - hh:mm a", Locale.getDefault()).format(Date())
         val multiplierNote = if (multiplier > 1) "\n\n**Note: User selected ${multiplier}x portion.**" else ""
         
@@ -218,11 +331,47 @@ class MainViewModel : ViewModel() {
             timestamp = System.currentTimeMillis()
         )
         
-        // --- Automatic Self-Learning ---
-        kbManager?.learnFromMarkdown(rawMarkdown)
-        
-        historyManager?.saveHistoryItem(newItem)
-        _historyList.value = (historyManager?.loadHistory() ?: emptyList())
+        viewModelScope.launch(Dispatchers.IO) {
+            kbManager?.learnFromMarkdown(rawMarkdown)
+            historyManager?.saveHistoryItem(newItem)
+            val history = historyManager?.loadHistory() ?: emptyList()
+            withContext(Dispatchers.Main) {
+                _historyList.value = history
+                updateDailyStats(history)
+                _nutritionState.value = NutritionState.Idle
+                _selectedImageBitmap.value = null
+            }
+        }
+    }
+
+    private fun saveResultToHistory(resultText: String, mode: String) {
+        val dateString = SimpleDateFormat("MMM dd, yyyy - hh:mm a", Locale.getDefault()).format(Date())
+        val item = HistoryItem(
+            imagePath = "",
+            nutritionText = resultText,
+            mode = mode,
+            dateString = dateString,
+            timestamp = System.currentTimeMillis()
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            historyManager?.saveHistoryItem(item)
+            val history = historyManager?.loadHistory() ?: emptyList()
+            withContext(Dispatchers.Main) {
+                _historyList.value = history
+                updateDailyStats(history)
+            }
+        }
+    }
+
+    fun deleteHistoryItem(item: HistoryItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyManager?.deleteHistoryItem(item)
+            val history = historyManager?.loadHistory() ?: emptyList()
+            withContext(Dispatchers.Main) {
+                _historyList.value = history
+                updateDailyStats(history)
+            }
+        }
     }
 
     fun resetNutritionState() {
@@ -230,10 +379,6 @@ class MainViewModel : ViewModel() {
         _selectedImageBitmap.value = null
     }
 
-    fun deleteHistoryItem(item: HistoryItem) {
-        historyManager?.deleteHistoryItem(item)
-        _historyList.value = historyManager?.loadHistory() ?: emptyList()
-    }
 
     fun clearAllHistory() {
         historyManager?.clearHistory()
@@ -279,16 +424,20 @@ class MainViewModel : ViewModel() {
         val bitmap = _selectedImageBitmap.value ?: return
         _nutritionState.value = NutritionState.Loading
 
-        if (_isOfflineMode.value) {
-            val result = offlineClassifier?.infer(bitmap) ?: "Offline Classifier not available."
-            saveResultToHistory(result, "Offline")
-            _nutritionState.value = NutritionState.Success(result)
-            return
-        }
-
         viewModelScope.launch {
+            if (_isOfflineMode.value) {
+                val result = withContext(Dispatchers.IO) {
+                    offlineClassifier?.infer(bitmap) ?: "Offline Classifier not available."
+                }
+                saveResultToHistory(result, "Offline")
+                _nutritionState.value = NutritionState.Success(result)
+                return@launch
+            }
+
             try {
-                val base64Image = compressAndEncodeImage(bitmap)
+                val base64Image = withContext(Dispatchers.Default) {
+                    compressAndEncodeImage(bitmap)
+                }
                 val request = NvidiaChatRequest(
                     messages = listOf(
                         Message(
@@ -296,7 +445,7 @@ class MainViewModel : ViewModel() {
                             content = listOf(
                                  Content(
                                     type = "text",
-                                    text = "Analyze this food image like Ravana, a pro nutritionist. Strictly follow this structure:\n1. 'Food Name: ' followed by the meal name.\n2. 'Tags: ' followed by dietary tags.\n3. 'Score: ' followed by a Health Score from 1 to 10 (e.g. 'Score: 8/10').\n4. A Markdown table breaking down the Main Dish and all Side Dishes separately. The table must have columns: Item, Amount, Calories, Protein, Carbs, Fats, Fiber.\nExample Table:\n| Item | Amount | Calories | Protein | Carbs | Fats | Fiber |\n|---|---|---|---|---|---|---|\n| Chicken Biryani | 1 plate | 389 | 24g | 45g | 20g | 2g |\n| Boiled Egg | 1 piece | 68 | 6g | 1g | 5g | 0g |\n| **Total** | | **457** | **30g** | **46g** | **25g** | **2g** |\nEnsure the 'Total' row is at the bottom. Do not include introductory text."
+                                    text = "Analyze this food image like Ravana, a pro nutritionist. Strictly follow this structure:\n1. 'Food Name: ' followed by the meal name.\n2. 'Tags: ' followed by dietary tags.\n3. 'Score: ' followed by a Health Score from 1 to 10 (e.g. 'Score: 8/10').\n4. 'Confidence Score (S): ' followed by your prediction confidence from 0.0 to 1.0 (e.g. 'Confidence Score (S): 0.98').\n5. A Markdown table breaking down the Main Dish and all Side Dishes separately. The table must have columns: Item, Amount, Calories, Protein, Carbs, Fats, Fiber.\nExample Table:\n| Item | Amount | Calories | Protein | Carbs | Fats | Fiber |\n|---|---|---|---|---|---|---|\n| Chicken Biryani | 1 plate | 389 | 24g | 45g | 20g | 2g |\n| Boiled Egg | 1 piece | 68 | 6g | 1g | 5g | 0g |\n| **Total** | | **457** | **30g** | **46g** | **25g** | **2g** |\nEnsure the 'Total' row is at the bottom. Do not include introductory text."
                                 ),
                                 Content(
                                     type = "image_url",
@@ -310,11 +459,34 @@ class MainViewModel : ViewModel() {
                 val token = BuildConfig.NVAPI_KEY.replace("\"", "").trim()
                 val authHeader = "Bearer $token"
                 
-                val response = RetrofitClient.api.analyzeImage(authHeader, request)
+                val response = withContext(Dispatchers.IO) {
+                    RetrofitClient.api.analyzeImage(authHeader, request)
+                }
                 val resultText = response.choices.firstOrNull()?.message?.content ?: "No analysis available."
                 
                 saveResultToHistory(resultText, "Online")
                 _nutritionState.value = NutritionState.Success(resultText)
+
+                // Orbit 1: Extremely Resilient Extraction (Diagnostic Mode)
+                val fuzzyScoreMatch = Regex("(?:confidence|trust|score|s).*?([\\d.]+)", RegexOption.IGNORE_CASE).find(resultText)
+                val s = fuzzyScoreMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+                
+                // Append trust info to result for UI feedback
+                val diagnosticResult = resultText + "\n\n(Diagnostic) Trust Score extracted: ${(s * 100).toInt()}%"
+                _nutritionState.value = NutritionState.Success(diagnosticResult)
+
+                if (s > 0.85f) { // Slightly lower for broader testing
+                    val nameMatch = Regex("(?:food name|item|dish):.*?\\*?\\*?(.+?)\\*?\\*?(\n|$)", RegexOption.IGNORE_CASE).find(resultText)
+                    val label = nameMatch?.groupValues?.get(1)?.trim() ?: "mixed_meal"
+                    
+                    trainingCacheManager?.saveGoldData(bitmap, label, s)
+                    
+                    // Delay slightly then refresh to ensure file sync
+                    viewModelScope.launch {
+                        delay(200)
+                        refreshLearningStatus(trainingCacheManager?.getAllSamples()?.size ?: 0)
+                    }
+                }
 
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -408,16 +580,31 @@ class MainViewModel : ViewModel() {
         return Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
     }
 
-    private fun saveResultToHistory(resultText: String, mode: String) {
-        val dateString = SimpleDateFormat("MMM dd, yyyy - hh:mm a", Locale.getDefault()).format(Date())
-        val item = HistoryItem(
-            imagePath = "",
-            nutritionText = resultText,
-            mode = mode,
-            dateString = dateString,
-            timestamp = System.currentTimeMillis()
-        )
-        historyManager?.saveHistoryItem(item)
-        _historyList.value = historyManager?.loadHistory() ?: emptyList()
+    fun refreshLearningStatus(context: android.content.Context? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val samples = trainingCacheManager?.getAllSamples()?.size ?: 0
+            val personalized = java.io.File(context?.filesDir ?: trainingCacheManager?.let { context?.filesDir }, "Local_Weight_Delta.bin").exists()
+            withContext(Dispatchers.Main) {
+                _learningProgress.value = samples
+                _isPersonalized.value = personalized
+            }
+        }
+    }
+    
+    // Internal helper for faster updates
+    private fun refreshLearningStatus(count: Int) {
+        _learningProgress.value = count
+    }
+
+    fun triggerManualLearning(context: android.content.Context) {
+        _isLearningActive.value = true
+        ModelPersonalizationWorker.runManual(context)
+        
+        // Mock a brief loading state for UX
+        viewModelScope.launch {
+            delay(3000)
+            refreshLearningStatus(context)
+            _isLearningActive.value = false
+        }
     }
 }

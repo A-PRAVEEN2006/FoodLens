@@ -175,7 +175,7 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
                     }
                 }
             } else {
-                items(items = historyList.reversed(), key = { it.timestamp }) { item ->
+                items(items = historyList, key = { it.timestamp }) { item ->
                     val foodNameLine = item.nutritionText.split("\n").firstOrNull { it.lowercase().startsWith("food name:") }
                     val foodName = foodNameLine?.substringAfter(":")?.trim()?.removeSurrounding("**")?.removeSurrounding("*") ?: "Mixed Meal"
                     

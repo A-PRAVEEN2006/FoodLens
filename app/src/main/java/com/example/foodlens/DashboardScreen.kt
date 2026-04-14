@@ -1,6 +1,7 @@
 package com.example.foodlens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,6 +39,9 @@ import java.util.Date
 import java.util.Locale
 
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,6 +55,11 @@ fun DashboardScreen(
     val avatarBase64 by viewModel.userAvatarBase64.collectAsState()
     val weight by viewModel.weightKg.collectAsState()
     val height by viewModel.heightCm.collectAsState()
+    
+    val learningProgress by viewModel.learningProgress.collectAsState()
+    val isPersonalized by viewModel.isPersonalized.collectAsState()
+    val isLearningActive by viewModel.isLearningActive.collectAsState()
+    val context = LocalContext.current
     
     val bmi = if (height > 0) weight / ((height / 100f) * (height / 100f)) else 0f
     val bmiCategory = when {
@@ -210,6 +219,8 @@ fun DashboardScreen(
                     AnimatedBodyType(bmiCategory)
                 }
             }
+            
+
 
             Spacer(modifier = Modifier.height(100.dp))
         }
@@ -264,4 +275,102 @@ fun AnimatedBodyType(category: String) {
     }
 
     Text(emoji, fontSize = 48.sp, modifier = Modifier.graphicsLayer { scaleX = animScale; scaleY = animScale })
+}
+
+@Composable
+fun NeuralOptimizationCard(
+    progress: Int,
+    isPersonalized: Boolean,
+    isLearningActive: Boolean,
+    onSyncClick: () -> Unit
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "neuralPath")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    GlassBox(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("NEURAL OPTIMIZATION", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PremiumPurple, letterSpacing = 1.sp)
+                    Text(
+                        if (isPersonalized) "Knowledge Overdrive: Active" else "Hybrid Sync: Learning",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White
+                    )
+                }
+                
+                // Pulsing Brain Icon
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .graphicsLayer { 
+                            alpha = if (isLearningActive) pulseAlpha else 1f
+                            scaleX = if (isLearningActive) 1.1f else 1f
+                            scaleY = if (isLearningActive) 1.1f else 1f
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Psychology, 
+                        contentDescription = null, 
+                        tint = if (isPersonalized) PremiumTeal else Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            // Learning Depth
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Learning Depth", fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+                Text("$progress / 100 samples", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            LinearProgressIndicator(
+                progress = { progress / 100f },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                color = if (isPersonalized) PremiumTeal else PremiumPurple,
+                trackColor = Color.White.copy(alpha = 0.1f)
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Button(
+                onClick = onSyncClick,
+                enabled = !isLearningActive,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White.copy(alpha = 0.1f),
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                if (isLearningActive) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("SYNCHRONIZING...", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("FORCE NEURAL SYNC", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }

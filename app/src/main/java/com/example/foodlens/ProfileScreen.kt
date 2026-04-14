@@ -43,7 +43,7 @@ fun ProfileScreen(viewModel: MainViewModel) {
             .verticalScroll(rememberScrollState())
     ) {
         Text("MY PROFILE", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PremiumPurple, letterSpacing = 2.sp, modifier = Modifier.padding(bottom = 8.dp))
-        Text("Settings & Intelligence", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White, modifier = Modifier.padding(bottom = 32.dp))
+        Text("Profile Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White, modifier = Modifier.padding(bottom = 32.dp))
 
         // --- 1. Identity Glass Card ---
         GlassBox(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -99,34 +99,6 @@ fun ProfileScreen(viewModel: MainViewModel) {
             }
         }
 
-        // --- 4. Intelligence & Sync ---
-        GlassBox(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text("Intelligence", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Spacer(modifier = Modifier.height(16.dp))
-                ToggleRow("Ravana Voice Assistant", true)
-                val syncStatus by viewModel.syncStatus.collectAsState()
-                Button(
-                    onClick = { viewModel.syncCommunityKnowledge() },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = PremiumPurple),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Sync with Global Lab", fontWeight = FontWeight.Bold)
-                }
-                
-                if (syncStatus.isNotBlank()) {
-                    Text(
-                        text = syncStatus,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (syncStatus.lowercase().contains("fail")) Color.Red.copy(alpha = 0.8f) else PremiumTeal,
-                        modifier = Modifier.padding(top = 8.dp).fillMaxWidth(),
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
 
         // --- 5. About & Maintenance ---
         GlassBox(modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
