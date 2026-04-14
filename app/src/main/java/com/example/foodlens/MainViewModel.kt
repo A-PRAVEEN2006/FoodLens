@@ -109,7 +109,7 @@ class MainViewModel : ViewModel() {
 
     var sharedPrefs: android.content.SharedPreferences? = null
     var kbManager: KnowledgeBaseManager? = null
-    private var trainingCacheManager: TrainingCacheManager? = null
+
 
     fun initialize(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -134,9 +134,7 @@ class MainViewModel : ViewModel() {
                 offlineClassifier = OfflineClassifier(context)
                 offlineClassifier?.initialize()
             }
-            if (trainingCacheManager == null) {
-                trainingCacheManager = TrainingCacheManager(context)
-            }
+
             if (historyManager == null) {
                 historyManager = HistoryManager(context)
                 val history = historyManager?.loadHistory() ?: emptyList()
@@ -148,10 +146,6 @@ class MainViewModel : ViewModel() {
 
             loadAllChatHistories()
 
-            refreshLearningStatus(context)
-
-            // Schedule Hybrid Sync Workers (Orbit 2)
-            ModelPersonalizationWorker.schedule(context)
         }
     }
 
@@ -479,12 +473,9 @@ class MainViewModel : ViewModel() {
                     val nameMatch = Regex("(?:food name|item|dish):.*?\\*?\\*?(.+?)\\*?\\*?(\n|$)", RegexOption.IGNORE_CASE).find(resultText)
                     val label = nameMatch?.groupValues?.get(1)?.trim() ?: "mixed_meal"
                     
-                    trainingCacheManager?.saveGoldData(bitmap, label, s)
-                    
-                    // Delay slightly then refresh to ensure file sync
+                    // Removed personalized caching
                     viewModelScope.launch {
                         delay(200)
-                        refreshLearningStatus(trainingCacheManager?.getAllSamples()?.size ?: 0)
                     }
                 }
 
@@ -580,31 +571,9 @@ class MainViewModel : ViewModel() {
         return Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
     }
 
-    fun refreshLearningStatus(context: android.content.Context? = null) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val samples = trainingCacheManager?.getAllSamples()?.size ?: 0
-            val personalized = java.io.File(context?.filesDir ?: trainingCacheManager?.let { context?.filesDir }, "Local_Weight_Delta.bin").exists()
-            withContext(Dispatchers.Main) {
-                _learningProgress.value = samples
-                _isPersonalized.value = personalized
-            }
-        }
-    }
-    
-    // Internal helper for faster updates
-    private fun refreshLearningStatus(count: Int) {
-        _learningProgress.value = count
-    }
+    fun refreshLearningStatus(context: android.content.Context? = null) {}
 
-    fun triggerManualLearning(context: android.content.Context) {
-        _isLearningActive.value = true
-        ModelPersonalizationWorker.runManual(context)
-        
-        // Mock a brief loading state for UX
-        viewModelScope.launch {
-            delay(3000)
-            refreshLearningStatus(context)
-            _isLearningActive.value = false
-        }
-    }
+    private fun refreshLearningStatus(count: Int) {}
+
+    fun triggerManualLearning(context: android.content.Context) {}
 }
