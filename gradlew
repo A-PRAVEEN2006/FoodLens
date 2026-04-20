@@ -1,4 +1,5 @@
 #!/bin/sh
+export JAVA_HOME="/C/Users/anbus/.gradle/jdks/jetbrains_s_r_o_-21-amd64-windows.2"
 
 #
 # Copyright © 2015 the original authors.
