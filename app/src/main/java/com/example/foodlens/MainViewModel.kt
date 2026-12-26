@@ -6,11 +6,9 @@ import android.graphics.Matrix
 import android.util.Base64
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.foodlens.api.Content
-import com.example.foodlens.api.ImageUrl
-import com.example.foodlens.api.Message
-import com.example.foodlens.api.NvidiaChatRequest
-import com.example.foodlens.api.RetrofitClient
+import com.example.foodlens.api.GeminiClient
+
+
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,14 +41,29 @@ class MainViewModel : ViewModel() {
     private val _nutritionState = MutableStateFlow<NutritionState>(NutritionState.Idle)
     val nutritionState: StateFlow<NutritionState> = _nutritionState.asStateFlow()
 
+    private val _currentScanMode = MutableStateFlow("Online")
+    val currentScanMode: StateFlow<String> = _currentScanMode.asStateFlow()
+
     private val _selectedImageBitmap = MutableStateFlow<Bitmap?>(null)
     val selectedImageBitmap: StateFlow<Bitmap?> = _selectedImageBitmap.asStateFlow()
 
     private val _isOfflineMode = MutableStateFlow(false)
     val isOfflineMode: StateFlow<Boolean> = _isOfflineMode.asStateFlow()
 
-    private var offlineClassifier: OfflineClassifier? = null
+    private var offlineVlmManager: OfflineVlmManager? = null
     private var historyManager: HistoryManager? = null
+
+    private val _selectedVlmModel = MutableStateFlow(OfflineVlmModel.FAST_VLM_0_5B)
+    val selectedVlmModel: StateFlow<OfflineVlmModel> = _selectedVlmModel.asStateFlow()
+
+    private val _downloadedVlmModels = MutableStateFlow<Set<OfflineVlmModel>>(emptySet())
+    val downloadedVlmModels: StateFlow<Set<OfflineVlmModel>> = _downloadedVlmModels.asStateFlow()
+
+    private val _vlmDownloadState = MutableStateFlow<VlmDownloadState>(VlmDownloadState.Idle)
+    val vlmDownloadState: StateFlow<VlmDownloadState> = _vlmDownloadState.asStateFlow()
+
+    private val _hfToken = MutableStateFlow("")
+    val hfToken: StateFlow<String> = _hfToken.asStateFlow()
 
     private val _historyList = MutableStateFlow<List<HistoryItem>>(emptyList())
     val historyList: StateFlow<List<HistoryItem>> = _historyList.asStateFlow()
@@ -130,9 +143,21 @@ class MainViewModel : ViewModel() {
                 kbManager = KnowledgeBaseManager(context)
             }
             
-            if (offlineClassifier == null) {
-                offlineClassifier = OfflineClassifier(context)
-                offlineClassifier?.initialize()
+            if (offlineVlmManager == null) {
+                val manager = OfflineVlmManager(context.applicationContext)
+                offlineVlmManager = manager
+                viewModelScope.launch {
+                    manager.selectedModel.collect { _selectedVlmModel.value = it }
+                }
+                viewModelScope.launch {
+                    manager.downloadedModels.collect { _downloadedVlmModels.value = it }
+                }
+                viewModelScope.launch {
+                    manager.downloadState.collect { _vlmDownloadState.value = it }
+                }
+                viewModelScope.launch {
+                    manager.hfToken.collect { _hfToken.value = it }
+                }
             }
 
             if (historyManager == null) {
@@ -164,50 +189,14 @@ class MainViewModel : ViewModel() {
             }
 
             var cals = 0f; var prot = 0f; var carbs = 0f; var fats = 0f; var fiber = 0f
-            
-            todayItems.forEach { item ->
-                val lines = item.nutritionText.split("\n")
-                val multMatch = Regex("(\\d+)x").find(item.nutritionText.lowercase())
-                val mult = multMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
-                
-                var foundTotal = false
-                fun extractNum(s: String?) = Regex("([\\d.]+)").find(s ?: "")?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
 
-                lines.forEach { line ->
-                    if (line.lowercase().contains("total") && line.contains("|")) {
-                        val cells = line.split("|").map { it.trim().removeSurrounding("**") }
-                        if (cells.size >= 7) {
-                            val offset = if (cells[0].isEmpty()) 1 else 0
-                            cals += extractNum(cells.getOrNull(2 + offset)) * mult
-                            prot += extractNum(cells.getOrNull(3 + offset)) * mult
-                            carbs += extractNum(cells.getOrNull(4 + offset)) * mult
-                            fats += extractNum(cells.getOrNull(5 + offset)) * mult
-                            fiber += extractNum(cells.getOrNull(6 + offset)) * mult
-                            foundTotal = true
-                        }
-                    }
-                }
-                if (!foundTotal) {
-                    lines.forEach { line ->
-                        val l = line.lowercase()
-                        if (l.contains("|") && !l.contains("---") && !l.contains("nutrient")) {
-                            val cells = line.split("|").map { it.trim().removeSurrounding("**") }
-                            cells.forEachIndexed { idx, cell ->
-                                val cellLower = cell.lowercase()
-                                val value = extractNum(cells.getOrNull(idx + 1))
-                                if (value > 0) {
-                                    when {
-                                        cellLower.contains("calorie") || cellLower.contains("kcal") -> cals += value * mult
-                                        cellLower == "protein" -> prot += value * mult
-                                        cellLower.contains("carb") -> carbs += value * mult
-                                        cellLower == "fats" || cellLower == "fat" -> fats += value * mult
-                                        cellLower == "fiber" -> fiber += value * mult
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            todayItems.forEach { item ->
+                val parsed = NutritionParser.parse(item.nutritionText, applyMultiplier = true)
+                cals += parsed.calories
+                prot += parsed.protein
+                carbs += parsed.carbs
+                fats += parsed.fats
+                fiber += parsed.fiber
             }
             _todayStats.value = DailyStats(cals, prot, carbs, fats, fiber)
         }
@@ -229,6 +218,30 @@ class MainViewModel : ViewModel() {
         _mentalChatHistory.value = historyManager?.loadChatHistory(RavanaCategory.MENTAL)?.ifEmpty { 
             listOf(RavanaChatMessage("assistant", "Find your calm. I'm your Ravana Wellness Guide. Let's talk about sleep, stress, and focus. 🧘")) 
         } ?: emptyList()
+    }
+
+    fun selectVlmModel(model: OfflineVlmModel) {
+        offlineVlmManager?.selectModel(model)
+    }
+
+    fun saveHfToken(token: String) {
+        offlineVlmManager?.saveHfToken(token)
+    }
+
+    fun downloadVlmModel(model: OfflineVlmModel, tokenOverride: String? = null) {
+        viewModelScope.launch {
+            offlineVlmManager?.downloadModel(model, tokenOverride)
+        }
+    }
+
+    fun cancelVlmDownload() {
+        offlineVlmManager?.cancelDownload()
+    }
+
+    fun deleteVlmModel(model: OfflineVlmModel) {
+        viewModelScope.launch {
+            offlineVlmManager?.deleteModel(model)
+        }
     }
 
     fun toggleOfflineMode(isOffline: Boolean) {
@@ -287,21 +300,31 @@ class MainViewModel : ViewModel() {
                     RavanaCategory.MENTAL -> "You are Ravana, a mindfulness coach. Focus on sleep, stress management, and mental clarity for user ${_userName.value}."
                 }
                 
-                // --- Memory Integration ---
-                val memoryWindow = historyFlow.value.takeLast(11).dropLast(1) // Last 10 messages excluding the current user message
-                val messages = mutableListOf<Message>()
-                messages.add(Message(role = "system", content = listOf(Content("text", basePrompt))))
+                // --- Gemini Integration ---
+                val memoryWindow = historyFlow.value.takeLast(11).dropLast(1)
                 
-                memoryWindow.forEach { msg ->
-                    messages.add(Message(role = msg.role, content = listOf(Content("text", msg.content))))
+                // Gemini requires history to start with a "user" message and alternate.
+                // We drop any leading "model" messages from the Ravana initial prompts.
+                val history = memoryWindow
+                    .map { msg ->
+                        val role = if (msg.role == "assistant") "model" else "user"
+                        role to msg.content
+                    }
+                    .dropWhile { it.first == "model" } 
+
+
+                
+                val reply = if (_isOfflineMode.value) {
+                    val manager = offlineVlmManager
+                    if (manager == null) {
+                        "Offline AI engine is still initializing. Please try again."
+                    } else {
+                        manager.chat(userQuery, basePrompt, history)
+                    }
+                } else {
+                    GeminiClient.chat(userQuery, basePrompt, history)
                 }
-                messages.add(Message(role = "user", content = listOf(Content("text", userQuery))))
-                
-                val request = NvidiaChatRequest(messages = messages)
-                
-                val token = BuildConfig.NVAPI_KEY.replace("\"", "").trim()
-                val response = RetrofitClient.api.analyzeImage("Bearer $token", request)
-                val reply = response.choices.firstOrNull()?.message?.content ?: "Sorry, I'm having trouble connecting right now."
+
                 
                 historyFlow.value += RavanaChatMessage("assistant", reply)
                 historyManager?.saveChatHistory(category, historyFlow.value)
@@ -320,7 +343,7 @@ class MainViewModel : ViewModel() {
         val newItem = HistoryItem(
             imagePath = "",
             nutritionText = rawMarkdown + multiplierNote,
-            mode = "Online",
+            mode = _currentScanMode.value,
             dateString = dateString,
             timestamp = System.currentTimeMillis()
         )
@@ -377,6 +400,7 @@ class MainViewModel : ViewModel() {
     fun clearAllHistory() {
         historyManager?.clearHistory()
         _historyList.value = emptyList()
+        _todayStats.value = DailyStats()
         historyManager?.clearAllChatHistory()
         loadAllChatHistories()
     }
@@ -388,6 +412,7 @@ class MainViewModel : ViewModel() {
         _weightKg.value = 70f
         _heightCm.value = 170f
         _historyList.value = emptyList()
+        _todayStats.value = DailyStats()
         historyManager?.clearHistory()
         historyManager?.clearAllChatHistory()
         loadAllChatHistories()
@@ -406,7 +431,7 @@ class MainViewModel : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
-        offlineClassifier?.close()
+        offlineVlmManager?.close()
     }
 
     fun setImageBitmap(bitmap: Bitmap?) {
@@ -419,64 +444,34 @@ class MainViewModel : ViewModel() {
         _nutritionState.value = NutritionState.Loading
 
         viewModelScope.launch {
+            val prompt = "Analyze this food image like Ravana, a pro nutritionist. Strictly follow this structure:\n1. 'Food Name: ' followed by the meal name (e.g., Food Name: Chicken Biryani).\n2. 'Tags: ' followed by dietary tags.\n3. 'Score: ' followed by a Health Score from 1 to 10 (e.g. 'Score: 8/10').\n4. 'Confidence Score (S): ' followed by your prediction confidence from 0.0 to 1.0 (e.g. 'Confidence Score (S): 0.98').\n5. A Markdown table breaking down the Main Dish and all Side Dishes separately. The table must have columns: Item, Amount, Calories, Protein, Carbs, Fats, Fiber.\nExample Table:\n| Item | Amount | Calories | Protein | Carbs | Fats | Fiber |\n|---|---|---|---|---|---|---|\n| Chicken Biryani | 1 plate | 389 | 24g | 45g | 20g | 2g |\n| Boiled Egg | 1 piece | 68 | 6g | 1g | 5g | 0g |\n| **Total** | | **457** | **30g** | **46g** | **25g** | **2g** |\nEnsure the 'Total' row is at the bottom. Do not include introductory text."
+
             if (_isOfflineMode.value) {
-                val result = withContext(Dispatchers.IO) {
-                    offlineClassifier?.infer(bitmap) ?: "Offline Classifier not available."
+                val manager = offlineVlmManager
+                val model = _selectedVlmModel.value
+                _currentScanMode.value = "Offline (${model.shortName})"
+                if (manager == null || !manager.isModelDownloaded(model)) {
+                    _nutritionState.value = NutritionState.Error(
+                        "Offline model '${model.displayName}' is not downloaded yet. Open Profile → Offline AI Models to download FastVLM 0.5B or Gemma 3n E2B."
+                    )
+                    return@launch
                 }
-                saveResultToHistory(result, "Offline")
-                _nutritionState.value = NutritionState.Success(result)
+                val resultText = manager.analyzeImage(bitmap, prompt)
+                if (resultText.startsWith("Error:")) {
+                    _nutritionState.value = NutritionState.Error(resultText)
+                } else {
+                    _nutritionState.value = NutritionState.Success(resultText)
+                }
                 return@launch
             }
 
             try {
-                val base64Image = withContext(Dispatchers.Default) {
-                    compressAndEncodeImage(bitmap)
-                }
-                val request = NvidiaChatRequest(
-                    messages = listOf(
-                        Message(
-                            role = "user",
-                            content = listOf(
-                                 Content(
-                                    type = "text",
-                                    text = "Analyze this food image like Ravana, a pro nutritionist. Strictly follow this structure:\n1. 'Food Name: ' followed by the meal name.\n2. 'Tags: ' followed by dietary tags.\n3. 'Score: ' followed by a Health Score from 1 to 10 (e.g. 'Score: 8/10').\n4. 'Confidence Score (S): ' followed by your prediction confidence from 0.0 to 1.0 (e.g. 'Confidence Score (S): 0.98').\n5. A Markdown table breaking down the Main Dish and all Side Dishes separately. The table must have columns: Item, Amount, Calories, Protein, Carbs, Fats, Fiber.\nExample Table:\n| Item | Amount | Calories | Protein | Carbs | Fats | Fiber |\n|---|---|---|---|---|---|---|\n| Chicken Biryani | 1 plate | 389 | 24g | 45g | 20g | 2g |\n| Boiled Egg | 1 piece | 68 | 6g | 1g | 5g | 0g |\n| **Total** | | **457** | **30g** | **46g** | **25g** | **2g** |\nEnsure the 'Total' row is at the bottom. Do not include introductory text."
-                                ),
-                                Content(
-                                    type = "image_url",
-                                    imageUrl = ImageUrl("data:image/jpeg;base64,$base64Image")
-                                )
-                            )
-                        )
-                    )
-                )
-
-                val token = BuildConfig.NVAPI_KEY.replace("\"", "").trim()
-                val authHeader = "Bearer $token"
-                
-                val response = withContext(Dispatchers.IO) {
-                    RetrofitClient.api.analyzeImage(authHeader, request)
-                }
-                val resultText = response.choices.firstOrNull()?.message?.content ?: "No analysis available."
-                
-                saveResultToHistory(resultText, "Online")
-                _nutritionState.value = NutritionState.Success(resultText)
-
-                // Orbit 1: Extremely Resilient Extraction (Diagnostic Mode)
-                val fuzzyScoreMatch = Regex("(?:confidence|trust|score|s).*?([\\d.]+)", RegexOption.IGNORE_CASE).find(resultText)
-                val s = fuzzyScoreMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-                
-                // Append trust info to result for UI feedback
-                val diagnosticResult = resultText + "\n\n(Diagnostic) Trust Score extracted: ${(s * 100).toInt()}%"
-                _nutritionState.value = NutritionState.Success(diagnosticResult)
-
-                if (s > 0.85f) { // Slightly lower for broader testing
-                    val nameMatch = Regex("(?:food name|item|dish):.*?\\*?\\*?(.+?)\\*?\\*?(\n|$)", RegexOption.IGNORE_CASE).find(resultText)
-                    val label = nameMatch?.groupValues?.get(1)?.trim() ?: "mixed_meal"
-                    
-                    // Removed personalized caching
-                    viewModelScope.launch {
-                        delay(200)
-                    }
+                _currentScanMode.value = "Online"
+                val resultText = GeminiClient.analyzeImage(bitmap, prompt)
+                if (resultText.startsWith("Error:")) {
+                    _nutritionState.value = NutritionState.Error(resultText)
+                } else {
+                    _nutritionState.value = NutritionState.Success(resultText)
                 }
 
             } catch (e: Exception) {
@@ -488,25 +483,23 @@ class MainViewModel : ViewModel() {
 
     fun fetchBarcodeNutrition(barcode: String) {
         _nutritionState.value = NutritionState.Loading
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        _currentScanMode.value = "Barcode"
+        viewModelScope.launch(Dispatchers.IO) {
+            var connection: java.net.HttpURLConnection? = null
             try {
                 val url = java.net.URL("https://world.openfoodfacts.org/api/v0/product/$barcode.json")
-                val connection = url.openConnection() as java.net.HttpURLConnection
+                connection = url.openConnection() as java.net.HttpURLConnection
                 connection.requestMethod = "GET"
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
                 
                 if (connection.responseCode == 200) {
-                    val reader = java.io.BufferedReader(java.io.InputStreamReader(connection.inputStream))
-                    val response = StringBuilder()
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        response.append(line)
-                    }
-                    reader.close()
+                    val response = connection.inputStream.bufferedReader().use { it.readText() }
                     
-                    val jsonResponse = org.json.JSONObject(response.toString())
-                    if (jsonResponse.getInt("status") == 1) {
+                    val jsonResponse = org.json.JSONObject(response)
+                    if (jsonResponse.optInt("status", 0) == 1) {
                         val product = jsonResponse.getJSONObject("product")
-                        val productName = product.optString("product_name", "Unknown Product")
+                        val productName = product.optString("product_name", "Unknown Product").ifBlank { "Unknown Product" }
                         
                         val nutriments = product.optJSONObject("nutriments")
                         if (nutriments != null) {
@@ -535,7 +528,6 @@ class MainViewModel : ViewModel() {
                             """.trimIndent()
                             
                             _nutritionState.value = NutritionState.Success(markdownResult)
-                            saveResultToHistory(markdownResult, "Barcode")
                         } else {
                             _nutritionState.value = NutritionState.Error("Nutrition data absent for barcode.")
                         }
@@ -548,32 +540,9 @@ class MainViewModel : ViewModel() {
             } catch (e: Exception) {
                 e.printStackTrace()
                 _nutritionState.value = NutritionState.Error(e.message ?: "Unknown scanning error.")
+            } finally {
+                connection?.disconnect()
             }
         }
     }
-
-    private fun compressAndEncodeImage(originalBitmap: Bitmap): String {
-        val maxWidth = 1024
-        val maxHeight = 1024
-        val width = originalBitmap.width
-        val height = originalBitmap.height
-
-        val scaleFactor = minOf(maxWidth.toFloat() / width, maxHeight.toFloat() / height, 1.0f)
-
-        val scaledBitmap = if (scaleFactor < 1.0f) {
-            val matrix = Matrix()
-            matrix.postScale(scaleFactor, scaleFactor)
-            Bitmap.createBitmap(originalBitmap, 0, 0, width, height, matrix, true)
-        } else originalBitmap
-
-        val outputStream = ByteArrayOutputStream()
-        scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
-        return Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
-    }
-
-    fun refreshLearningStatus(context: android.content.Context? = null) {}
-
-    private fun refreshLearningStatus(count: Int) {}
-
-    fun triggerManualLearning(context: android.content.Context) {}
 }

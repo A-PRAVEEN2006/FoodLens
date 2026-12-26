@@ -28,9 +28,11 @@ android {
         if (propertiesFile.exists()) {
             properties.load(propertiesFile.inputStream())
         }
-        val rawKey = properties.getProperty("NVAPI_KEY")?.removeSurrounding("\"") ?: "NOT_FOUND"
+        val geminiKey = properties.getProperty("GEMINI_API_KEY")?.removeSurrounding("\"") ?: "NOT_FOUND"
         
-        buildConfigField("String", "NVAPI_KEY", "\"$rawKey\"")
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
+
+
     }
 
     buildTypes {
@@ -43,9 +45,14 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+
     buildFeatures {
         compose = true
         buildConfig = true // Enable BuildConfig generation
@@ -60,9 +67,6 @@ android {
     }
 }
 
-kotlin {
-    jvmToolchain(21)
-}
 
 dependencies {
     implementation(libs.androidx.core.ktx)
@@ -90,16 +94,16 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // TensorFlow Lite
-    implementation("org.tensorflow:tensorflow-lite:2.14.0")
-    implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
-    implementation("com.google.mediapipe:tasks-vision:0.10.0")
+    // LiteRT-LM for on-device multimodal Vision-Language Models (FastVLM / Gemma 3n)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.10.2")
 
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
     
     // Crypto Security
     implementation(libs.androidx.security.crypto)
+    implementation(libs.google.generativeai)
+
 
     // ZXing Barcode Engine
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

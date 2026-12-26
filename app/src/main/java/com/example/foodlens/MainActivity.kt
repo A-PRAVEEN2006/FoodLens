@@ -425,6 +425,8 @@ fun FoodLensScreen(viewModel: MainViewModel) {
     val selectedBitmap by viewModel.selectedImageBitmap.collectAsState()
     val nutritionState by viewModel.nutritionState.collectAsState()
     val isOfflineMode by viewModel.isOfflineMode.collectAsState()
+    val selectedVlmModel by viewModel.selectedVlmModel.collectAsState()
+    val downloadedVlmModels by viewModel.downloadedVlmModels.collectAsState()
     val pendingCameraLaunch by viewModel.pendingCameraLaunch.collectAsState()
 
     // Gallery Launcher
@@ -565,20 +567,25 @@ fun FoodLensScreen(viewModel: MainViewModel) {
             modifier = Modifier.padding(bottom = 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "Online", fontSize = 12.sp, color = PremiumTeal)
+            Text(text = "Online", fontSize = 12.sp, color = if (!isOfflineMode) PremiumTeal else Color.Gray)
             Switch(
-                checked = false,
-                onCheckedChange = { },
-                enabled = false,
+                checked = isOfflineMode,
+                onCheckedChange = { viewModel.toggleOfflineMode(it) },
+                enabled = true,
                 modifier = Modifier.padding(horizontal = 12.dp).scale(0.8f),
                 colors = SwitchDefaults.colors(checkedTrackColor = PremiumPurple)
             )
-            Text(text = "Offline", fontSize = 12.sp, color = Color.Gray)
+            Text(text = "Offline", fontSize = 12.sp, color = if (isOfflineMode) PremiumPurple else Color.Gray)
         }
         
+        val offlineStatusLabel = if (downloadedVlmModels.contains(selectedVlmModel)) {
+            "Offline Mode Active • ${selectedVlmModel.shortName} (LiteRT-LM)"
+        } else {
+            "Offline Mode • Download ${selectedVlmModel.shortName} in Profile"
+        }
         Text(
-            text = "Offline Mode is Locked - Arriving in future update", 
-            fontSize = 9.sp, 
+            text = if (isOfflineMode) offlineStatusLabel else "Online Mode Active • Gemini Vision",
+            fontSize = 9.sp,
             color = Color.White.copy(alpha = 0.5f),
             modifier = Modifier.padding(bottom = 16.dp)
         )
@@ -622,39 +629,19 @@ fun FoodLensScreen(viewModel: MainViewModel) {
 @Composable
 fun NutritionResultComponent(result: String, viewModel: MainViewModel) {
     var portionMultiplier by remember { mutableIntStateOf(1) }
-    val rawLines = result.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-    val nameMatch = Regex("(?i)(?:\\d*\\.?\\s*)?(?:food name|class)[:\\s]+\\**([A-Za-z0-9 ]+)\\**").find(result)
-    val foodName = nameMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: "Mixed Meal"
-    
-    // Simple table parsing
-    var todayCals = 0
-    var prot = "0g"; var fat = "0g"; var carbs = "0g"; var fiber = "0g"
-    
-    if (result.contains("|")) {
-        val totalRow = rawLines.find { it.lowercase().contains("total") && it.contains("|") }
-        if (totalRow != null) {
-            val cells = totalRow.split("|").map { it.trim() }
-            if (cells.size >= 8) {
-                todayCals = Regex("\\d+").find(cells[3])?.value?.toIntOrNull() ?: 0
-                prot = cells[4]
-                carbs = cells[5]
-                fat = cells[6]
-                fiber = cells[7]
-            }
-        }
+    val parsed = remember(result) { NutritionParser.parse(result, applyMultiplier = false) }
+    val foodName = parsed.foodName
+
+    fun formatMacro(value: Float, multiplier: Int): String {
+        val scaled = value * multiplier
+        return if (scaled == 0f) "0g" else "${if (scaled % 1 == 0f) scaled.toInt().toString() else "%.1f".format(scaled)}g"
     }
 
-    fun formatMacro(raw: String, multiplier: Int): String {
-        val sanitized = raw.removeSurrounding("**").removeSurrounding("*")
-        val numeric = Regex("\\d+(\\.\\d+)?").find(sanitized)?.value?.toFloatOrNull() ?: 0f
-        return if (numeric == 0f) "0g" else "${(numeric * multiplier).let { if (it % 1 == 0f) it.toInt().toString() else "%.1f".format(it) }}g"
-    }
-
-    val displayCals = todayCals * portionMultiplier
-    val dProt = formatMacro(prot, portionMultiplier)
-    val dCarbs = formatMacro(carbs, portionMultiplier)
-    val dFat = formatMacro(fat, portionMultiplier)
-    val dFiber = formatMacro(fiber, portionMultiplier)
+    val displayCals = (parsed.calories * portionMultiplier).toInt()
+    val dProt = formatMacro(parsed.protein, portionMultiplier)
+    val dCarbs = formatMacro(parsed.carbs, portionMultiplier)
+    val dFat = formatMacro(parsed.fats, portionMultiplier)
+    val dFiber = formatMacro(parsed.fiber, portionMultiplier)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -707,7 +694,6 @@ fun NutritionResultComponent(result: String, viewModel: MainViewModel) {
         Button(
             onClick = { 
                 viewModel.saveMultipliedResult(result, portionMultiplier)
-                viewModel.resetNutritionState()
             }, 
             modifier = Modifier.fillMaxWidth().height(50.dp),
             colors = ButtonDefaults.buttonColors(containerColor = PremiumTeal),

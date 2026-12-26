@@ -76,14 +76,6 @@ fun DashboardScreen(
     var inputWeight by remember { mutableStateOf(if (weight > 0) weight.toString() else "") }
     var inputHeight by remember { mutableStateOf(if (height > 0) height.toString() else "") }
 
-    val scanLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = com.journeyapps.barcodescanner.ScanContract()
-    ) { result ->
-        if (result.contents != null) {
-            viewModel.fetchBarcodeNutrition(result.contents)
-        }
-    }
-
     // Intercept blank username 
     LaunchedEffect(userName) {
         if (userName.isBlank()) {

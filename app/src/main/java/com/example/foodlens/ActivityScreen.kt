@@ -34,79 +34,15 @@ import androidx.compose.foundation.Canvas
 @Composable
 fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Unit) {
     val historyList by viewModel.historyList.collectAsState()
+    val todayStats by viewModel.todayStats.collectAsState()
     val itemToDelete = remember { mutableStateOf<HistoryItem?>(null) }
 
-    val todayStart = remember {
-        java.util.Calendar.getInstance().apply {
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
     val todayStr = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date())
-    val todayItems = historyList.filter { 
-        it.timestamp >= todayStart || (it.timestamp == 0L && it.dateString.contains(todayStr))
-    }
-
-    // Aggregate daily stats with bulletproof parsing
-    var totalTodayCals = 0
-    var totalTodayP = 0f
-    var totalTodayC = 0f
-    var totalTodayF = 0f
-    var totalTodayFiber = 0f
-
-    todayItems.forEach { item ->
-        val lines = item.nutritionText.split("\n")
-        val multMatch = Regex("(\\d+)x").find(item.nutritionText.lowercase())
-        val mult = multMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
-
-        var foundTotalRow = false
-        fun extractNum(s: String?): Float {
-            if (s == null) return 0f
-            return Regex("([\\d.]+)").find(s)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-        }
-
-        // --- Strategy A: Wide Table Total Row (Online AI) ---
-        lines.forEach { line ->
-            if (line.lowercase().contains("total") && line.contains("|")) {
-                val cells = line.split("|").map { it.trim().removeSurrounding("**") }
-                if (cells.size >= 7) {
-                    val offset = if (cells[0].isEmpty()) 1 else 0
-                    totalTodayCals += (extractNum(cells.getOrNull(2 + offset)) * mult).toInt()
-                    totalTodayP += extractNum(cells.getOrNull(3 + offset)) * mult
-                    totalTodayC += extractNum(cells.getOrNull(4 + offset)) * mult
-                    totalTodayF += extractNum(cells.getOrNull(5 + offset)) * mult
-                    totalTodayFiber += extractNum(cells.getOrNull(6 + offset)) * mult
-                    foundTotalRow = true
-                }
-            }
-        }
-        
-        // --- Strategy B: Vertical Keyword Scanning (Offline List) ---
-        if (!foundTotalRow) {
-            lines.forEach { line ->
-                val l = line.lowercase()
-                if (l.contains("|") && !l.contains("---") && !l.contains("nutrient")) {
-                    val cells = line.split("|").map { it.trim().removeSurrounding("**") }
-                    cells.forEachIndexed { idx, cell ->
-                        val cellLower = cell.lowercase()
-                        val valueCell = cells.getOrNull(idx + 1) ?: ""
-                        val value = extractNum(valueCell)
-                        if (value > 0) {
-                            when {
-                                cellLower.contains("calorie") || cellLower.contains("kcal") -> totalTodayCals += (value * mult).toInt()
-                                cellLower == "protein" -> totalTodayP += value * mult
-                                cellLower.contains("carb") -> totalTodayC += value * mult
-                                cellLower == "fats" || cellLower == "fat" -> totalTodayF += value * mult
-                                cellLower == "fiber" -> totalTodayFiber += value * mult
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    val totalTodayCals = todayStats.calories.toInt()
+    val totalTodayP = todayStats.protein
+    val totalTodayC = todayStats.carbs
+    val totalTodayF = todayStats.fats
+    val totalTodayFiber = todayStats.fiber
 
     if (itemToDelete.value != null) {
         AlertDialog(
@@ -176,8 +112,9 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
                 }
             } else {
                 items(items = historyList, key = { it.timestamp }) { item ->
-                    val foodNameLine = item.nutritionText.split("\n").firstOrNull { it.lowercase().startsWith("food name:") }
-                    val foodName = foodNameLine?.substringAfter(":")?.trim()?.removeSurrounding("**")?.removeSurrounding("*") ?: "Mixed Meal"
+                    val parsed = remember(item.nutritionText) { NutritionParser.parse(item.nutritionText, applyMultiplier = true) }
+                    val foodName = parsed.foodName
+                    val snipCals = parsed.calories.toInt()
                     
                     GlassBox(
                         modifier = Modifier.fillMaxWidth().combinedClickable(
@@ -196,32 +133,6 @@ fun ActivityScreen(viewModel: MainViewModel, onHistoryClick: (HistoryItem) -> Un
                                 }
                             }
                             Spacer(modifier = Modifier.height(16.dp))
-                            
-                            // Robust Snippet Calculation
-                            val lines = item.nutritionText.split("\n")
-                            val multMatch = Regex("selected (\\d+)x portion").find(item.nutritionText.lowercase())
-                            val mult = multMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
-                            
-                            var snipCals = 0
-                            val totalRow = lines.find { it.lowercase().contains("total") && it.contains("|") }
-                            if (totalRow != null) {
-                                val cells = totalRow.split("|").map { it.trim().removeSurrounding("**") }
-                                if (cells.size >= 4) {
-                                    snipCals = ((Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f) * mult).toInt()
-                                }
-                            } else {
-                                // Fallback sum
-                                var sum = 0f
-                                lines.forEach { line ->
-                                    if (line.contains("|") && !line.lowercase().contains("nutrient") && !line.lowercase().contains("---") && !line.lowercase().contains("item")) {
-                                        val cells = line.split("|").map { it.trim().removeSurrounding("**") }
-                                        if (cells.size >= 4) {
-                                            sum += (Regex("\\d+").find(cells[3])?.value?.toFloatOrNull() ?: 0f)
-                                        }
-                                    }
-                                }
-                                snipCals = (sum * mult).toInt()
-                            }
                             
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 MacroSnippet("🔥", "$snipCals kcal")

@@ -29,16 +29,18 @@ FoodLens is a high-performance Android application designed for automated nutrit
 
 - Android Studio or newer.
 - JDK 21.
-- An NVIDIA API Key (`NVAPI_KEY`) for advanced nutritional analysis.
+- A Google Gemini API Key (`GEMINI_API_KEY`) for advanced nutritional analysis.
+
 
 ### Build Instructions
 
 1. Clone the repository.
 2. Create a `local.properties` file in the root directory.
-3. Add your NVIDIA API key:
+3. Add your Gemini API key:
    ```properties
-   NVAPI_KEY="your_api_key_here"
+   GEMINI_API_KEY="your_api_key_here"
    ```
+
 4. Build the project:
    ```bash
    ./gradlew assembleDebug
