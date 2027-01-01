@@ -14,7 +14,8 @@ object NutritionParser {
 
     private val numberRegex = Regex("([\\d.]+)")
     private val multiplierRegex = Regex("(?:selected\\s+)?(\\d+)x(?:\\s+portion)?", RegexOption.IGNORE_CASE)
-    private val foodNameRegex = Regex("(?i)(?:\\d*\\.?\\s*)?(?:food name|name of dish|dish|class)[:\\s]+\\**([^\\n*]+)\\**")
+    private val foodNameRegex = Regex("(?i)(?:\\d*\\.?\\s*)?(?:food name|name of dish|dish|class)[:\\s]+\\**([^\\n*|]+)\\**")
+    private val foodNameCutRegex = Regex("(?i)\\s+(?:tags|score|confidence|calories|energy|protein|carbs|carbohydrates|fats|fat|fiber)\\s*[:=]|\\.(?:\\s|$)|;")
 
     fun extractNumber(raw: String?): Float {
         if (raw.isNullOrBlank()) return 0f
@@ -23,11 +24,17 @@ object NutritionParser {
     }
 
     fun parse(markdown: String, applyMultiplier: Boolean = true): ParsedNutrition {
-        val foodName = foodNameRegex.find(markdown)
+        val rawFoodName = foodNameRegex.find(markdown)
             ?.groupValues?.get(1)
             ?.trim()
             ?.removeSurrounding("**")
             ?.removeSurrounding("*")
+            ?.trim()
+        val foodName = rawFoodName
+            ?.split(foodNameCutRegex, limit = 2)
+            ?.firstOrNull()
+            ?.trim()
+            ?.trimEnd('.', ',', ':', ';', '-')
             ?.takeIf { it.isNotBlank() }
             ?: "Mixed Meal"
 
@@ -90,6 +97,25 @@ object NutritionParser {
                             label == "fat" || label == "fats" -> fats += value
                             label.contains("fiber") -> fiber += value
                         }
+                    }
+                }
+            }
+        }
+
+        // Strategy C: Plain-text / bullet / inline paragraph key-value pairs (common from small offline VLMs)
+        if (calories == 0f && protein == 0f && carbs == 0f && fats == 0f && fiber == 0f) {
+            val kvRegex = Regex("""(?i)(?:^|[\s\-*•.,;]+)(total\s+calories|calories|energy|protein|carbohydrates|carbs|fats|fat|fiber)\s*[:=\-]\s*\**\s*([\d.]+)""")
+            for (line in lines) {
+                val cleanedLine = line.replace("**", "").replace("*", "")
+                for (match in kvRegex.findAll(cleanedLine)) {
+                    val key = match.groupValues[1].lowercase().trim()
+                    val value = match.groupValues[2].toFloatOrNull() ?: continue
+                    when {
+                        key.contains("calorie") || key == "energy" -> if (calories == 0f) calories = value
+                        key.contains("protein") -> if (protein == 0f) protein = value
+                        key.contains("carb") -> if (carbs == 0f) carbs = value
+                        key == "fat" || key == "fats" -> if (fats == 0f) fats = value
+                        key.contains("fiber") -> if (fiber == 0f) fiber = value
                     }
                 }
             }

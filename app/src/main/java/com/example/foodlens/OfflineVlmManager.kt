@@ -2,6 +2,7 @@ package com.example.foodlens
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.ai.edge.litertlm.Backend
@@ -88,7 +89,15 @@ class OfflineVlmManager(private val context: Context) {
         private const val SETTINGS_PREFS_NAME = "FoodLensSettings"
         private const val MODELS_DIR = "offline_vlms"
         private const val MAX_IMAGE_DIM = 768
+        private const val TAG = "OfflineVlmManager"
     }
+
+    private data class BackendPair(val label: String, val text: () -> Backend, val vision: () -> Backend)
+
+    private val backendCandidates = listOf(
+        BackendPair("CPU+CPU", { Backend.CPU() }, { Backend.CPU() }),
+        BackendPair("GPU+GPU", { Backend.GPU() }, { Backend.GPU() })
+    )
 
     private val settingsPrefs = context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)
     private val securePrefs = runCatching {
@@ -115,6 +124,7 @@ class OfflineVlmManager(private val context: Context) {
     private val engineMutex = Mutex()
     private var activeEngine: Engine? = null
     private var activeEngineModel: OfflineVlmModel? = null
+    private var activeBackendIndex: Int = -1
     private var downloadJob: Job? = null
 
     private val _selectedModel = MutableStateFlow(
@@ -298,32 +308,36 @@ class OfflineVlmManager(private val context: Context) {
         }
     }
 
-    private fun ensureEngine(model: OfflineVlmModel): Engine {
+    private fun ensureEngine(model: OfflineVlmModel, startIndex: Int = 0): Pair<Engine, Int> {
         val existing = activeEngine
-        if (existing != null && activeEngineModel == model) {
-            return existing
+        if (existing != null && activeEngineModel == model && activeBackendIndex >= startIndex) {
+            return existing to activeBackendIndex
         }
         releaseEngineInternal()
 
         val path = modelFile(model).absolutePath
-        val engine = try {
-            val config = EngineConfig(
-                modelPath = path,
-                backend = Backend.CPU(),
-                visionBackend = Backend.GPU()
-            )
-            Engine(config).also { it.initialize() }
-        } catch (_: Exception) {
-            val cpuConfig = EngineConfig(
-                modelPath = path,
-                backend = Backend.CPU(),
-                visionBackend = Backend.CPU()
-            )
-            Engine(cpuConfig).also { it.initialize() }
+        var lastError: Exception? = null
+        for (i in startIndex until backendCandidates.size) {
+            val candidate = backendCandidates[i]
+            try {
+                Log.d(TAG, "Initializing ${model.displayName} with ${candidate.label}")
+                val config = EngineConfig(
+                    modelPath = path,
+                    backend = candidate.text(),
+                    visionBackend = candidate.vision()
+                )
+                val engine = Engine(config).also { it.initialize() }
+                activeEngine = engine
+                activeEngineModel = model
+                activeBackendIndex = i
+                Log.d(TAG, "Initialized ${model.displayName} with ${candidate.label}")
+                return engine to i
+            } catch (e: Exception) {
+                Log.e(TAG, "Init failed for ${model.displayName} with ${candidate.label}: ${e.message}", e)
+                lastError = e
+            }
         }
-        activeEngine = engine
-        activeEngineModel = model
-        return engine
+        throw lastError ?: IllegalStateException("Failed to initialize ${model.displayName} on any backend.")
     }
 
     suspend fun analyzeImage(bitmap: Bitmap, prompt: String): String = withContext(Dispatchers.IO) {
@@ -340,17 +354,33 @@ class OfflineVlmManager(private val context: Context) {
             }
 
             engineMutex.withLock {
-                val engine = ensureEngine(model)
-                engine.createConversation(ConversationConfig()).use { conversation ->
-                    val message = Message.of(
-                        Content.ImageFile(tempImage.absolutePath),
-                        Content.Text(prompt)
-                    )
-                    val response = conversation.sendMessage(message)
-                    response.toString().trim().ifBlank { "Error: Empty response from ${model.displayName}." }
+                var nextIndex = 0
+                var lastError: Exception? = null
+                while (nextIndex < backendCandidates.size) {
+                    val (engine, usedIndex) = ensureEngine(model, nextIndex)
+                    val label = backendCandidates[usedIndex].label
+                    try {
+                        return@withLock engine.createConversation(ConversationConfig()).use { conversation ->
+                            val message = Message.of(
+                                Content.ImageFile(tempImage.absolutePath),
+                                Content.Text(prompt)
+                            )
+                            val response = conversation.sendMessage(message)
+                            val text = response.toString().trim()
+                            Log.d(TAG, "Raw response ($label, len=${text.length}): ${text.take(500)}")
+                            text.ifBlank { "Error: Empty response from ${model.displayName}." }
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "analyzeImage failed on $label: ${e.message}", e)
+                        lastError = e
+                        releaseEngineInternal()
+                        nextIndex = usedIndex + 1
+                    }
                 }
+                "Error: ${lastError?.message ?: "Offline VLM inference failed."}"
             }
         } catch (e: Exception) {
+            Log.e(TAG, "analyzeImage outer error: ${e.message}", e)
             "Error: ${e.message ?: "Offline VLM inference failed."}"
         } finally {
             tempImage.delete()
@@ -369,7 +399,7 @@ class OfflineVlmManager(private val context: Context) {
 
         try {
             engineMutex.withLock {
-                val engine = ensureEngine(model)
+                val (engine, _) = ensureEngine(model)
                 val fullPrompt = buildString {
                     appendLine("System: $systemPrompt")
                     appendLine()
@@ -404,6 +434,7 @@ class OfflineVlmManager(private val context: Context) {
         runCatching { activeEngine?.close() }
         activeEngine = null
         activeEngineModel = null
+        activeBackendIndex = -1
     }
 
     fun close() {

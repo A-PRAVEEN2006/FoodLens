@@ -95,7 +95,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // LiteRT-LM for on-device multimodal Vision-Language Models (FastVLM / Gemma 3n)
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.10.2")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
 
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)

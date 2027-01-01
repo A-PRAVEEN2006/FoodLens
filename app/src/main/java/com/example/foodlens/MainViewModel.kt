@@ -439,6 +439,34 @@ class MainViewModel : ViewModel() {
         _nutritionState.value = NutritionState.Idle
     }
 
+    private fun lookupFallbackNutrition(foodName: String): String? {
+        val target = foodName.lowercase().trim()
+        val kb = kbManager?.getAllKnowledge().orEmpty()
+        val match = kb[target]
+            ?: kb.entries.firstOrNull { (k, _) ->
+                target.contains(k.lowercase()) || k.lowercase().contains(target)
+            }?.value
+            ?: return null
+
+        val cals = match["Total Calories"] ?: match["Calories"] ?: "0 kcal"
+        val protein = match["Protein"] ?: "0 g"
+        val carbs = match["Carbohydrates"] ?: match["Carbs"] ?: "0 g"
+        val fats = match["Fats"] ?: match["Fat"] ?: "0 g"
+        val fiber = match["Fiber"] ?: "0 g"
+
+        return """
+            Food Name: $foodName
+            Tags: Offline KB Estimate
+            | Nutrient | Amount |
+            |---|---|
+            | Total Calories | $cals |
+            | Protein | $protein |
+            | Carbohydrates | $carbs |
+            | Fats | $fats |
+            | Fiber | $fiber |
+        """.trimIndent()
+    }
+
     fun calculateNutrition() {
         val bitmap = _selectedImageBitmap.value ?: return
         _nutritionState.value = NutritionState.Loading
@@ -456,11 +484,41 @@ class MainViewModel : ViewModel() {
                     )
                     return@launch
                 }
-                val resultText = manager.analyzeImage(bitmap, prompt)
+                val offlinePrompt = """
+                    Identify this food accurately (pay attention to regional/Indian dishes such as biryani, dosa, idli, parotta, sambar, curd rice vs fried rice).
+                    Estimate nutrition for one serving. Reply ONLY as a markdown table using this exact format (no paragraph text):
+                    Food Name: <dish name>
+                    | Nutrient | Amount |
+                    |---|---|
+                    | Total Calories | <number> kcal |
+                    | Protein | <number> g |
+                    | Carbohydrates | <number> g |
+                    | Fats | <number> g |
+                    | Fiber | <number> g |
+                """.trimIndent()
+                val resultText = manager.analyzeImage(bitmap, offlinePrompt)
                 if (resultText.startsWith("Error:")) {
                     _nutritionState.value = NutritionState.Error(resultText)
                 } else {
-                    _nutritionState.value = NutritionState.Success(resultText)
+                    val parsed = NutritionParser.parse(resultText, applyMultiplier = false)
+                    val hasMacros = parsed.calories > 0f || parsed.protein > 0f || parsed.carbs > 0f || parsed.fats > 0f
+                    val finalText = when {
+                        !hasMacros && parsed.foodName != "Mixed Meal" ->
+                            lookupFallbackNutrition(parsed.foodName) ?: resultText
+                        hasMacros && !resultText.contains("|---|") -> """
+                            Food Name: ${parsed.foodName}
+                            Tags: Offline (${model.shortName})
+                            | Nutrient | Amount |
+                            |---|---|
+                            | Total Calories | ${parsed.calories.toInt()} kcal |
+                            | Protein | ${"%.1f".format(parsed.protein)} g |
+                            | Carbohydrates | ${"%.1f".format(parsed.carbs)} g |
+                            | Fats | ${"%.1f".format(parsed.fats)} g |
+                            | Fiber | ${"%.1f".format(parsed.fiber)} g |
+                        """.trimIndent()
+                        else -> resultText
+                    }
+                    _nutritionState.value = NutritionState.Success(finalText)
                 }
                 return@launch
             }

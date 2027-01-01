@@ -688,6 +688,29 @@ fun NutritionResultComponent(result: String, viewModel: MainViewModel) {
             CompactMacroCard("Fats", dFat, "🥑", Color(0xFFFFA726), Modifier.weight(1f))
             CompactMacroCard("Fiber", dFiber, "🥗", Color(0xFFAB47BC), Modifier.weight(1f))
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Compact Nutrition Table
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+        ) {
+            NutritionTableRow("Nutrient", "Amount", isHeader = true)
+            HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+            NutritionTableRow("Calories", "$displayCals kcal")
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            NutritionTableRow("Protein", dProt)
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            NutritionTableRow("Carbohydrates", dCarbs)
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            NutritionTableRow("Fats", dFat)
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            NutritionTableRow("Fiber", dFiber)
+        }
         
         Spacer(modifier = Modifier.height(24.dp))
         
@@ -701,6 +724,31 @@ fun NutritionResultComponent(result: String, viewModel: MainViewModel) {
         ) {
             Text("SAVE TO HISTORY", fontWeight = FontWeight.Black)
         }
+    }
+}
+
+@Composable
+fun NutritionTableRow(label: String, value: String, isHeader: Boolean = false) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isHeader) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = if (isHeader) 11.sp else 13.sp,
+            fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Medium,
+            color = if (isHeader) Color.White.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.9f)
+        )
+        Text(
+            text = value,
+            fontSize = if (isHeader) 11.sp else 13.sp,
+            fontWeight = if (isHeader) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (isHeader) Color.White.copy(alpha = 0.7f) else PremiumTeal
+        )
     }
 }
 
